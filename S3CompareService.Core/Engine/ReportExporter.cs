@@ -47,27 +47,34 @@ public static class ReportExporter
         return $"{types}; {grace}; {search}";
     }
 
+    /// <summary>
+    /// Writes one "# ..." header line as a single CSV cell: a line with a comma (thousands separators such as 5,931,836, the
+    /// breakdown list, a job name) is quoted, so spreadsheets do not split it across columns.
+    /// </summary>
+    private static Task HeaderLineAsync(TextWriter writer, string line)
+        => writer.WriteLineAsync(line.IndexOfAny(new[] { ',', '"' }) >= 0 ? $"\"{line.Replace("\"", "\"\"")}\"" : line);
+
     private static async Task WriteCsvHeaderAsync(TextWriter writer, ScanRun run, string? viewFilterDescription = null)
     {
-        await writer.WriteLineAsync("# S3 Bucket Comparison Continuous Audit Report").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Generated (UTC)         : {DateTime.UtcNow:O}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Run ID                  : {run.Id}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Job Name                : {run.JobName.Replace('\r', ' ').Replace('\n', ' ')}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Scan Status             : {run.Status}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Comparison Mode         : {run.Mode}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Duration                : {run.FormattedDuration} ({run.DurationSeconds:F1}s)").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Objects Evaluated       : {run.ObjectsCompared:N0}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Matched Count           : {run.MatchedCount:N0}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Total Raw Differences   : {run.TotalDifferences:N0}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Confirmed Disparities   : {run.FilteredDifferencesCount:N0}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# In-Flight Replication   : {run.InFlightDifferencesCount:N0}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Grace Period Window     : {(run.ReplicationGracePeriodMinutes > 0 ? $"{run.ReplicationGracePeriodMinutes} minutes (Cutoff: {run.GracePeriodCutoffUtc:O})" : "None (Full scan)")}").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Scan Window Clipped     : {run.IsScanWindowClipped} - {run.ScanWindowNotes}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, "# S3 Bucket Comparison Continuous Audit Report").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Generated (UTC)         : {DateTime.UtcNow:O}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Run ID                  : {run.Id}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Job Name                : {run.JobName.Replace('\r', ' ').Replace('\n', ' ')}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Scan Status             : {run.Status}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Comparison Mode         : {run.Mode}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Duration                : {run.FormattedDuration} ({run.DurationSeconds:F1}s)").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Objects Evaluated       : {run.ObjectsCompared:N0}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Matched Count           : {run.MatchedCount:N0}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Total Raw Differences   : {run.TotalDifferences:N0}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Confirmed Disparities   : {run.FilteredDifferencesCount:N0}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# In-Flight Replication   : {run.InFlightDifferencesCount:N0}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Grace Period Window     : {(run.ReplicationGracePeriodMinutes > 0 ? $"{run.ReplicationGracePeriodMinutes} minutes (Cutoff: {run.GracePeriodCutoffUtc:O})" : "None (Full scan)")}").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Scan Window Clipped     : {run.IsScanWindowClipped} - {run.ScanWindowNotes}").ConfigureAwait(false);
         if (run.DifferencesTruncated)
-            await writer.WriteLineAsync("# TRUNCATED              : Yes - the run hit the recorded-differences limit; the counters above are complete but the rows below are only the first ones stored.").ConfigureAwait(false);
+            await HeaderLineAsync(writer, "# TRUNCATED              : Yes - the run hit the recorded-differences limit; the counters above are complete but the rows below are only the first ones stored.").ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(viewFilterDescription))
-            await writer.WriteLineAsync($"# Explorer View Filter    : {viewFilterDescription.Replace('\r', ' ').Replace('\n', ' ')} (only the rows matching this filter are below)").ConfigureAwait(false);
-        await writer.WriteLineAsync($"# Breakdown               : MissingInB={run.MissingInBucketBCount:N0}, MissingInA={run.MissingInBucketACount:N0}, SizeMismatch={run.SizeMismatchCount:N0}, ETagMismatch={run.ETagMismatchCount:N0}, ContentMismatch={run.ContentMismatchCount:N0}, SequenceGaps={run.SequenceGapCount:N0}, ContentCheckErrors={run.ContentCheckErrorCount:N0}").ConfigureAwait(false);
+            await HeaderLineAsync(writer, $"# Explorer View Filter    : {viewFilterDescription.Replace('\r', ' ').Replace('\n', ' ')} (only the rows matching this filter are below)").ConfigureAwait(false);
+        await HeaderLineAsync(writer, $"# Breakdown               : MissingInB={run.MissingInBucketBCount:N0}, MissingInA={run.MissingInBucketACount:N0}, SizeMismatch={run.SizeMismatchCount:N0}, ETagMismatch={run.ETagMismatchCount:N0}, ContentMismatch={run.ContentMismatchCount:N0}, SequenceGaps={run.SequenceGapCount:N0}, ContentCheckErrors={run.ContentCheckErrorCount:N0}").ConfigureAwait(false);
         await writer.WriteLineAsync().ConfigureAwait(false);
 
         await writer.WriteLineAsync("Id,Key,Type,ScanWindowTag,IsWithinGracePeriod,Details,BucketASizeBytes,BucketBSizeBytes,BucketAETag,BucketBETag,BucketALastModifiedUtc,BucketBLastModifiedUtc,BucketAStorageClass,BucketBStorageClass,MetadataSummary,DetectedAtUtc").ConfigureAwait(false);
