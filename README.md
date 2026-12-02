@@ -29,7 +29,7 @@ It runs continuous comparisons on automated schedules (interval or cron), captur
 - **Enterprise Notification Dispatchers**:
   - **SMTP / Email**: Rich HTML alert emails featuring job status, metrics summary, and confirmed disparity samples with host, port, SSL, authentication, sender, and recipient configuration.
   - **Azure-Based Alerting**:
-    - **Azure Logic Apps / Webhook**: Seamless zero-code integration. Provide an HTTP Trigger URL to route structured JSON payloads directly to Microsoft Teams channels, Slack, SMS, or PagerDuty.
+    - **Azure Logic Apps / Webhook**: Seamless zero-code integration. Provide an HTTP Trigger URL to route structured JSON payloads directly to Microsoft Teams channels, Slack, SMS, or PagerDuty. See the [Azure Logic Apps setup guide](docs/Azure-Logic-Apps-Guide.md) for a step-by-step walkthrough.
     - **Azure Application Insights**: Direct ingestion endpoint telemetry using connection strings to feed Azure Monitor dashboards and custom alerting rules.
   - Built-in test buttons in the UI and REST API (`/api/alerts/test-smtp`, `/api/alerts/test-azure-webhook`) for instant connectivity verification.
 - **Crash Recovery & Ephemeral Data Resilience**:
