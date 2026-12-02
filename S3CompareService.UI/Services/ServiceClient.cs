@@ -104,6 +104,67 @@ public class ScanDefaultsDto
     public string MaxRecordedDifferencesPerRunHint => MaxRecordedDifferencesPerRun > 0 ? $"default: {MaxRecordedDifferencesPerRun:N0}" : "default: unlimited";
 }
 
+/// <summary>The service's view of a job's next run (POST /api/schedule/preview).</summary>
+public class SchedulePreviewDto
+{
+    public DateTime NowUtc { get; set; }
+    public string ScheduleType { get; set; } = string.Empty;
+    public bool IsEnabled { get; set; }
+    public bool IsSaved { get; set; }
+    public bool MatchesSaved { get; set; }
+    public bool IsRunning { get; set; }
+    public bool IsDue { get; set; }
+    public DateTime? NextRunUtc { get; set; }
+    public DateTime? FollowingRunUtc { get; set; }
+    public DateTime? StoredNextRunUtc { get; set; }
+    public DateTime? LastRunUtc { get; set; }
+    public string? Error { get; set; }
+
+    private static string When(DateTime utc)
+    {
+        utc = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        return $"{utc:yyyy-MM-dd HH:mm} UTC ({utc.ToLocalTime():ddd HH:mm} local)";
+    }
+
+    private static string In(TimeSpan t)
+    {
+        if (t <= TimeSpan.Zero) return "now";
+        if (t.TotalDays >= 1) return $"in {(int)t.TotalDays}d {t.Hours}h";
+        if (t.TotalHours >= 1) return $"in {(int)t.TotalHours}h {t.Minutes}m";
+        if (t.TotalMinutes >= 1) return $"in {(int)t.TotalMinutes}m";
+        return $"in {Math.Max(1, (int)t.TotalSeconds)}s";
+    }
+
+    /// <summary>One line for the job editor, e.g. "Next run: 2026-12-02 14:00 UTC (Wed 09:00 local), in 1h 12m · then 2026-12-03 ...".</summary>
+    public string Describe()
+    {
+        if (Error != null) return $"Next run: none. {Error}";
+        string suffix = !MatchesSaved ? "  (preview of the edited schedule: the service applies it once saved)" : string.Empty;
+        if (ScheduleType == "Manual") return "Next run: none (Manual Only: runs only when you press Run Now)." + suffix;
+        string running = IsRunning ? "A scan is running now. " : string.Empty;
+
+        string next;
+        if (NextRunUtc is DateTime n)
+        {
+            next = IsDue
+                ? $"{When(n)}: due now, starts at the scheduler's next check (every ~10 s)"
+                : $"{When(n)}, {In(n - NowUtc)}";
+            if (FollowingRunUtc is DateTime f) next += $"  ·  then {When(f)}";
+        }
+        else if (IsDue)
+        {
+            next = "due now (first run): starts at the scheduler's next check (every ~10 s)";
+        }
+        else
+        {
+            next = "none (the schedule produces no future time)";
+        }
+
+        string disabled = IsEnabled ? string.Empty : "  ·  JOB DISABLED: the scheduler will not start it until enabled";
+        return $"{running}Next run: {next}{disabled}{suffix}";
+    }
+}
+
 public class DifferencePageResult
 {
     public int TotalCount { get; set; }
@@ -415,6 +476,32 @@ public class ServiceClient
     }
 
     // ---------- Jobs ----------
+
+    /// <summary>
+    /// The next run of a job as the service's scheduler computes it, for the schedule fields as currently edited. Only the
+    /// schedule fields are sent (no credentials). Returns null when the service is not reachable.
+    /// </summary>
+    public async Task<SchedulePreviewDto?> PreviewScheduleAsync(ComparisonJob job)
+    {
+        var body = new ComparisonJob
+        {
+            Id = job.Id,
+            Name = job.Name,
+            ScheduleType = job.ScheduleType,
+            CronExpression = job.CronExpression,
+            IntervalMinutes = job.IntervalMinutes,
+            IsEnabled = job.IsEnabled
+        };
+        try
+        {
+            using var resp = await SendJsonAsync(HttpMethod.Post, "/api/schedule/preview", body).ConfigureAwait(false);
+            return await resp.Content.ReadFromJsonAsync<SchedulePreviewDto>().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ServiceOfflineException or ServiceApiException or HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+    }
 
     public async Task<List<ComparisonJob>> GetJobsAsync()
     {

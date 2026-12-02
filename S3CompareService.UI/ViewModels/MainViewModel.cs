@@ -17,6 +17,7 @@ public class MainViewModel : ViewModelBase
 {
     private readonly ServiceClient _client;
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _scheduleTimer;
 
     // Service Status
     private ServiceStatusDto _serviceStatus = new();
@@ -132,6 +133,68 @@ public class MainViewModel : ViewModelBase
         }
     }
     public bool HasSelectedJob => SelectedJob != null;
+
+    // Next run as the service sees it (POST /api/schedule/preview), refreshed after edits and every 15 s.
+    private string _nextRunDisplay = string.Empty;
+    public string NextRunDisplay
+    {
+        get => _nextRunDisplay;
+        set => SetField(ref _nextRunDisplay, value);
+    }
+
+    private string _nextRunColor = "#9CDCFE";
+    public string NextRunColor
+    {
+        get => _nextRunColor;
+        set => SetField(ref _nextRunColor, value);
+    }
+
+    private string? _scheduleSignature;
+    private DateTime _scheduleEditedAt = DateTime.MinValue, _scheduleFetchedAt = DateTime.MinValue;
+    private bool _schedulePreviewBusy;
+
+    private static string ScheduleSignature(ComparisonJob j) =>
+        $"{j.Id}|{j.ScheduleType}|{j.CronExpression}|{j.IntervalMinutes}|{j.IsEnabled}";
+
+    private async Task OnScheduleTickAsync()
+    {
+        var job = SelectedJob;
+        if (job == null) { _scheduleSignature = null; NextRunDisplay = string.Empty; return; }
+        if (_schedulePreviewBusy) return;
+
+        var now = DateTime.UtcNow;
+        var sig = ScheduleSignature(job);
+        if (sig != _scheduleSignature)
+        {
+            bool sameJob = _scheduleSignature?.Split('|')[0] == job.Id;
+            _scheduleSignature = sig;
+            _scheduleEditedAt = sameJob ? now : DateTime.MinValue; // switching jobs refreshes at once; typing waits
+            _scheduleFetchedAt = DateTime.MinValue;
+            if (sameJob) NextRunDisplay = "Next run: checking with the service...";
+        }
+        bool settled = now - _scheduleEditedAt >= TimeSpan.FromMilliseconds(600);
+        bool stale = now - _scheduleFetchedAt >= TimeSpan.FromSeconds(15);
+        if (!settled || !stale && _scheduleFetchedAt != DateTime.MinValue) return;
+
+        _schedulePreviewBusy = true;
+        try
+        {
+            var preview = await _client.PreviewScheduleAsync(job);
+            _scheduleFetchedAt = DateTime.UtcNow;
+            if (!ReferenceEquals(job, SelectedJob) || ScheduleSignature(job) != _scheduleSignature) return; // edited meanwhile
+            if (preview == null)
+            {
+                NextRunDisplay = "Next run: unknown (service offline or not responding)";
+                NextRunColor = "#F48771";
+                return;
+            }
+            NextRunDisplay = preview.Describe();
+            NextRunColor = preview.Error != null ? "#F48771"
+                : !preview.IsEnabled && preview.ScheduleType != "Manual" ? "#FFD166"
+                : "#9CDCFE";
+        }
+        finally { _schedulePreviewBusy = false; }
+    }
 
     // Presets
     public ObservableCollection<S3EndpointPreset> PresetsA { get; } = new();
@@ -445,6 +508,10 @@ public class MainViewModel : ViewModelBase
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _timer.Tick += async (_, _) => await OnTimerTickAsync();
         _timer.Start();
+
+        _scheduleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _scheduleTimer.Tick += async (_, _) => { try { await OnScheduleTickAsync(); } catch (Exception ex) { NextRunDisplay = $"Next run: error ({ex.Message})"; } };
+        _scheduleTimer.Start();
 
         _ = InitializeAsync();
     }

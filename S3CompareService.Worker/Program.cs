@@ -595,6 +595,70 @@ app.MapGet("/api/runs/{id}/diagnostics", (string id, ScanExecutionCoordinator co
     return ctx == null ? Error(404, $"Run '{id}' is not active.") : Results.Ok(Diagnose(ctx, true));
 });
 
+// 1d. Next run as the scheduler sees it. The body is the job as edited in the UI (saved or not); the schedule is computed
+// by the scheduler's own code (ScanSchedulerService.ComputeSchedule) with the stored run history of that job id, so the UI
+// shows exactly how the service reads the cron expression or interval.
+app.MapPost("/api/schedule/preview", async (ComparisonJob job, IJobRepository jobRepo, IScanRunRepository runRepo, ScanExecutionCoordinator coordinator) =>
+{
+    var now = DateTime.UtcNow;
+    var stored = string.IsNullOrEmpty(job.Id) ? null : await jobRepo.GetByIdAsync(job.Id);
+    if (stored != null)
+    {
+        // History is server-owned: use the stored values, not whatever the client sent.
+        job.LastRunTimeUtc = stored.LastRunTimeUtc;
+        job.CreatedAtUtc = stored.CreatedAtUtc;
+    }
+
+    bool running = stored != null && coordinator.IsJobRunning(job.Id);
+    DateTime? lastStart = stored != null && job.ScheduleType == JobScheduleType.IntervalMinutes
+        ? await runRepo.GetLatestStartTimeAsync(job.Id)
+        : null;
+
+    string? error = null;
+    bool isDue = false;
+    DateTime? next = null;
+    try
+    {
+        if (job.ScheduleType == JobScheduleType.CronExpression && string.IsNullOrWhiteSpace(job.CronExpression))
+            error = "No cron expression entered.";
+        else
+            (isDue, next) = ScanSchedulerService.ComputeSchedule(job, now, lastStart);
+    }
+    catch (Exception ex) when (ex is CronFormatException or ArgumentException)
+    {
+        error = $"Invalid cron expression: {ex.Message}";
+    }
+
+    // The occurrence after the next one shows the cadence (cron only; interval is next + interval).
+    DateTime? following = null;
+    if (error == null && next.HasValue && job.ScheduleType == JobScheduleType.CronExpression)
+    {
+        try { following = CronExpression.Parse(job.CronExpression).GetNextOccurrence(next.Value, TimeZoneInfo.Utc); } catch { }
+    }
+    else if (next.HasValue && job.ScheduleType == JobScheduleType.IntervalMinutes)
+    {
+        following = next.Value.AddMinutes(job.IntervalMinutes);
+    }
+
+    return Results.Ok(new
+    {
+        NowUtc = now,
+        ScheduleType = job.ScheduleType.ToString(),
+        job.IsEnabled,
+        IsSaved = stored != null,
+        MatchesSaved = stored != null && stored.ScheduleType == job.ScheduleType && stored.IsEnabled == job.IsEnabled
+            && stored.IntervalMinutes == job.IntervalMinutes
+            && string.Equals((stored.CronExpression ?? "").Trim(), (job.CronExpression ?? "").Trim(), StringComparison.Ordinal),
+        IsRunning = running,
+        IsDue = isDue,
+        NextRunUtc = next,
+        FollowingRunUtc = following,
+        StoredNextRunUtc = stored?.NextRunTimeUtc,
+        LastRunUtc = stored?.LastRunTimeUtc,
+        Error = error
+    });
+});
+
 // 1c. The effective service-wide scan settings (what an empty per-job override falls back to)
 app.MapGet("/api/settings/scan-defaults", (ScanOptions options) => Results.Ok(new
 {

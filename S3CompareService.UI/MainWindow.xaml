@@ -713,6 +713,10 @@
                                             <TextBox Grid.Column="4" Text="{Binding SelectedJob.CronExpression, UpdateSourceTrigger=PropertyChanged}" Width="160" HorizontalAlignment="Left" />
                                         </Grid>
 
+                                        <TextBox Text="{Binding NextRunDisplay, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                                                 Foreground="{Binding NextRunColor}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,8"
+                                                 ToolTip="Computed by the service's own scheduler code from the values above (cron is evaluated in UTC). Refreshes as you edit and every 15 s." />
+
                                         <Grid Margin="0,0,0,8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="160" />
