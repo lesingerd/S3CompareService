@@ -216,6 +216,38 @@ public class WorkerApiTests
         Assert.AreEqual(2500, await diffRepo.GetDifferenceCountAsync(keep.Id), "other runs are untouched");
     }
 
+    private async Task<JsonElement> PreviewAsync(ComparisonJob job)
+    {
+        var resp = await _client.PostAsJsonAsync("/api/schedule/preview", job);
+        Assert.AreEqual(HttpStatusCode.OK, resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        return doc.RootElement.Clone();
+    }
+
+    [TestMethod]
+    public async Task SchedulePreview_ShowsTheNextRun_AsTheSchedulerComputesIt()
+    {
+        // Every day at 03:15 UTC: next run is the next 03:15 after now, then 24 h later.
+        var cron = await PreviewAsync(new ComparisonJob { Id = Guid.NewGuid().ToString("N"), ScheduleType = JobScheduleType.CronExpression, CronExpression = "15 3 * * *", IsEnabled = true });
+        Assert.AreEqual(JsonValueKind.Null, cron.GetProperty("error").ValueKind);
+        var next = cron.GetProperty("nextRunUtc").GetDateTime().ToUniversalTime();
+        var now = cron.GetProperty("nowUtc").GetDateTime().ToUniversalTime();
+        Assert.AreEqual(3, next.Hour);
+        Assert.AreEqual(15, next.Minute);
+        Assert.IsTrue(next > now && next <= now.AddDays(1), $"next {next:o} now {now:o}");
+        Assert.AreEqual(next.AddDays(1), cron.GetProperty("followingRunUtc").GetDateTime().ToUniversalTime());
+        Assert.IsFalse(cron.GetProperty("isSaved").GetBoolean());
+        Assert.IsFalse(cron.GetProperty("matchesSaved").GetBoolean());
+
+        var bad = await PreviewAsync(new ComparisonJob { Id = Guid.NewGuid().ToString("N"), ScheduleType = JobScheduleType.CronExpression, CronExpression = "not a cron", IsEnabled = true });
+        StringAssert.Contains(bad.GetProperty("error").GetString(), "Invalid cron expression");
+        Assert.AreEqual(JsonValueKind.Null, bad.GetProperty("nextRunUtc").ValueKind);
+
+        var manual = await PreviewAsync(new ComparisonJob { Id = Guid.NewGuid().ToString("N"), ScheduleType = JobScheduleType.Manual });
+        Assert.AreEqual("Manual", manual.GetProperty("scheduleType").GetString());
+        Assert.AreEqual(JsonValueKind.Null, manual.GetProperty("error").ValueKind);
+    }
+
     [TestMethod]
     public async Task ExportView_StreamsEveryPageOfTheFilteredView_AsCsv()
     {
