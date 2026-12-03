@@ -175,6 +175,11 @@ public sealed class RangeSplitter
                 : $"split listing of '{InstrumentedLister.Clip(side.Prefix + folder)}': {ex.GetType().Name}: {ex.Message}";
             return null;
         }
+        finally
+        {
+            // Stop an abandoned call (see PartitionPlanner.RequestAsync): otherwise it keeps retrying for the outage window.
+            cts.Cancel();
+        }
     }
 
     /// <summary>Probe-only plan of <paramref name="folder"/>; the middle candidate strictly between the position and the upper bound.</summary>
