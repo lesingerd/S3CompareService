@@ -474,6 +474,34 @@ public class ServiceComparisonEngine
         return full.Length == 0 ? null : full;
     }
 
+    // Outage reports from parallel requests: at most one audit line per bucket side and kind every 15 s (the rest are counted).
+    private readonly Dictionary<string, (DateTime Last, int Suppressed)> _outageLog = new();
+
+    /// <summary>Writes an S3 outage line (waiting / recovered / gave up) to the audit log and the diagnostics issues, rate-limited.</summary>
+    private void ReportOutage(string side, string message)
+    {
+        string kind = message.Contains(" gave up ") ? "gave up" : message.Contains(" recovered ") ? "recovered" : "waiting";
+        string level = kind == "gave up" ? "ERROR" : kind == "recovered" ? "INFO" : "WARN";
+        string key = side + "|" + kind;
+        var now = DateTime.UtcNow;
+        int suppressed;
+        lock (_outageLog)
+        {
+            if (_outageLog.TryGetValue(key, out var prev) && now - prev.Last < TimeSpan.FromSeconds(15))
+            {
+                _outageLog[key] = (prev.Last, prev.Suppressed + 1);
+                return;
+            }
+            suppressed = _outageLog.TryGetValue(key, out var p) ? p.Suppressed : 0;
+            _outageLog[key] = (now, 0);
+        }
+        string text = $"{side}: {message}{(suppressed > 0 ? $" (+{suppressed} similar from other parallel requests in the last 15 s)" : string.Empty)}";
+        // Shown in the diagnostics banner while it lasts. (Recovered requests are recorded by InstrumentedLister; a give-up by the scan failure.)
+        if (kind == "waiting")
+            _diag.Issues.Record(IssueOutcome.Degraded, text + " The scan is paused on this request, not failed.", log: false);
+        _ = LogAsync(level, text);
+    }
+
     private async Task LogAsync(string level, string message, string? details = null)
     {
         if (_auditLogRepo == null || _detached) return;
@@ -576,12 +604,12 @@ public class ServiceComparisonEngine
                 if (_listerA == null)
                 {
                     _clientA = S3ClientFactory.CreateClient(_job.BucketA, connections, maxErrorRetry: 0);
-                    _listerA = new S3Lister(_clientA, maxAttempts: ScanListAttempts);
+                    _listerA = new S3Lister(_clientA, maxAttempts: ScanListAttempts, TimeSpan.FromSeconds(Math.Max(0, _options.TransientRetrySeconds)), m => ReportOutage("Bucket A", m));
                 }
                 if (_listerB == null)
                 {
                     _clientB = S3ClientFactory.CreateClient(_job.BucketB, connections, maxErrorRetry: 0);
-                    _listerB = new S3Lister(_clientB, maxAttempts: ScanListAttempts);
+                    _listerB = new S3Lister(_clientB, maxAttempts: ScanListAttempts, TimeSpan.FromSeconds(Math.Max(0, _options.TransientRetrySeconds)), m => ReportOutage("Bucket B", m));
                 }
                 // One limiter per bucket side for the whole scan: every partition, the planner and content reads share it.
                 _readerA = _listerA as IS3ObjectReader;

@@ -183,6 +183,76 @@ public class ErrorOutcomeTests : TestDbBase
         Assert.AreEqual(1, stats.Errors);
     }
 
+    // ---- network outage: keep retrying within the outage window instead of failing the scan ----
+
+    [TestMethod]
+    public async Task ConnectionResets_LongerThanTheQuickRetries_AreRiddenOut_WithinTheOutageWindow()
+    {
+        var s3 = DispatchProxy.Create<IAmazonS3, FlakyProxy>();
+        ((FlakyProxy)(object)s3).FailFirst = 8; // the 01:00 failure: more resets than the 3 quick attempts cover
+        var reports = new List<string>();
+        var issues = new ScanIssues();
+        var diag = new ScanDiagnostics();
+        diag.ConfigureBuckets("a", "b", 0);
+        var lister = new InstrumentedLister(
+            new S3Lister(s3, maxAttempts: 3, outageWindow: TimeSpan.FromSeconds(30), report: m => { lock (reports) reports.Add(m); }, maxBackoff: TimeSpan.FromMilliseconds(20)),
+            diag.BucketA, diag.InFlight, issues);
+
+        var page = await lister.ListPageAsync("a", "pre/", null, null, null, 1000, CancellationToken.None);
+
+        Assert.AreEqual(1, page.Objects.Count);
+        Assert.AreEqual(9, ((FlakyProxy)(object)s3).Requests);
+        Assert.AreEqual(2, reports.Count, string.Join("\n", reports));
+        StringAssert.Contains(reports[0], "failed 3 times");
+        StringAssert.Contains(reports[0], "connection reset");
+        StringAssert.Contains(reports[0], "retrying for up to 30 s");
+        StringAssert.Contains(reports[1], "recovered on attempt 9");
+        StringAssert.Contains(reports[1], "no data lost");
+        Assert.AreEqual(1, issues.Summary().Recovered);
+        Assert.AreEqual(0, issues.Summary().Failed);
+    }
+
+    [TestMethod]
+    public async Task AnOutageLongerThanTheWindow_FailsWithTheOriginalError_AndSaysItGaveUp()
+    {
+        var s3 = DispatchProxy.Create<IAmazonS3, FlakyProxy>();
+        ((FlakyProxy)(object)s3).FailFirst = int.MaxValue;
+        var reports = new List<string>();
+        var lister = new S3Lister(s3, maxAttempts: 3, outageWindow: TimeSpan.FromMilliseconds(300), report: m => { lock (reports) reports.Add(m); }, maxBackoff: TimeSpan.FromMilliseconds(20));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => lister.ListPageAsync("a", null, null, null, null, 10, CancellationToken.None));
+
+        Assert.IsTrue(((FlakyProxy)(object)s3).Requests > 3, "kept trying after the quick attempts");
+        Assert.AreEqual(2, reports.Count, string.Join("\n", reports));
+        StringAssert.Contains(reports[1], "gave up after");
+    }
+
+    [TestMethod]
+    public async Task WithoutAnOutageWindow_OnlyTheQuickAttemptsAreMade()
+    {
+        var s3 = DispatchProxy.Create<IAmazonS3, FlakyProxy>();
+        ((FlakyProxy)(object)s3).FailFirst = int.MaxValue;
+        var lister = new S3Lister(s3, maxAttempts: 3, maxBackoff: TimeSpan.FromMilliseconds(5));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => lister.ListPageAsync("a", null, null, null, null, 10, CancellationToken.None));
+
+        Assert.AreEqual(3, ((FlakyProxy)(object)s3).Requests);
+    }
+
+    [TestMethod]
+    public async Task CancellingDuringTheOutageWait_StopsAtOnce()
+    {
+        var s3 = DispatchProxy.Create<IAmazonS3, FlakyProxy>();
+        ((FlakyProxy)(object)s3).FailFirst = int.MaxValue;
+        var lister = new S3Lister(s3, maxAttempts: 3, outageWindow: TimeSpan.FromMinutes(5), maxBackoff: TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        await Assert.ThrowsAsync<TaskCanceledException>(() => lister.ListPageAsync("a", null, null, null, null, 10, cts.Token));
+
+        Assert.IsTrue(sw.Elapsed < TimeSpan.FromSeconds(5), $"stopped after {sw.Elapsed}");
+    }
+
     // ---- planner ----
 
     [TestMethod]

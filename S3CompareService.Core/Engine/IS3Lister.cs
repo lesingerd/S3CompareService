@@ -51,18 +51,33 @@ public sealed class S3Lister : IS3Lister, IS3ObjectReader
 {
     private readonly IAmazonS3 _client;
     private readonly int _maxAttempts;
+    private readonly TimeSpan _outageWindow;
+    private readonly Action<string>? _report;
+
+    private readonly TimeSpan _maxBackoff;
 
     /// <param name="client">The SDK client. Does not own it.</param>
-    /// <param name="maxAttempts">Tries per call (1 = no retry). The scan uses clients without SDK retries and retries here, so each attempt shows in the diagnostics.</param>
-    public S3Lister(IAmazonS3 client, int maxAttempts = 1)
+    /// <param name="maxAttempts">Quick tries per call (1 = no retry). The scan uses clients without SDK retries and retries here, so each attempt shows in the diagnostics.</param>
+    /// <param name="outageWindow">After the quick tries, keep retrying transient failures until this much time has passed since the first failure (zero = no).</param>
+    /// <param name="report">Receives one line when a call enters the outage wait, recovers after it, or gives up (for the audit log).</param>
+    /// <param name="maxBackoff">Longest wait between two attempts (default 30 s; tests shorten it).</param>
+    public S3Lister(IAmazonS3 client, int maxAttempts = 1, TimeSpan outageWindow = default, Action<string>? report = null, TimeSpan? maxBackoff = null)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _maxAttempts = Math.Max(1, maxAttempts);
+        _outageWindow = outageWindow < TimeSpan.Zero ? TimeSpan.Zero : outageWindow;
+        _report = report;
+        _maxBackoff = maxBackoff is { } b && b > TimeSpan.Zero ? b : TimeSpan.FromSeconds(30);
     }
 
-    /// <summary>Retries a call on transient failures (5xx, throttling, timeouts, network errors) with a short back-off, reporting the attempt number.</summary>
-    private async Task<T> WithRetryAsync<T>(Func<Task<T>> call, CancellationToken ct)
+    /// <summary>
+    /// Retries a call on transient failures (5xx, throttling, timeouts, network errors such as connection resets): first
+    /// <c>maxAttempts</c> quick tries, then, within the outage window, more tries with a back-off of up to 30 s.
+    /// </summary>
+    private async Task<T> WithRetryAsync<T>(Func<Task<T>> call, string what, CancellationToken ct)
     {
+        long firstFailure = 0;
+        string? lastReason = null;
         for (int attempt = 1; ; attempt++)
         {
             var op = InFlightTracker.CurrentRequest.Value;
@@ -70,16 +85,36 @@ public sealed class S3Lister : IS3Lister, IS3ObjectReader
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
-                return await call().ConfigureAwait(false);
+                var result = await call().ConfigureAwait(false);
+                if (attempt > _maxAttempts)
+                    _report?.Invoke($"S3 {what} recovered on attempt {attempt}, {System.Diagnostics.Stopwatch.GetElapsedTime(firstFailure).TotalSeconds:0} s after the first failure ({lastReason}). The scan continues with no data lost.");
+                return result;
             }
-            catch (Exception ex) when (attempt < _maxAttempts && !ct.IsCancellationRequested && IsTransient(ex))
+            catch (Exception ex) when (!ct.IsCancellationRequested && IsTransient(ex))
             {
+                if (firstFailure == 0) firstFailure = started;
+                lastReason = FailureReason(ex, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
+                var sinceFirst = System.Diagnostics.Stopwatch.GetElapsedTime(firstFailure);
+                if (attempt >= _maxAttempts && sinceFirst >= _outageWindow)
+                {
+                    if (attempt > _maxAttempts)
+                        _report?.Invoke($"S3 {what} gave up after {attempt} attempts over {sinceFirst.TotalSeconds:0} s (outage wait {_outageWindow.TotalSeconds:0} s): {lastReason}.");
+                    throw;
+                }
+                if (attempt == _maxAttempts)
+                    _report?.Invoke($"S3 {what} failed {attempt} times ({lastReason}); treating it as a network or provider outage and retrying for up to {_outageWindow.TotalSeconds:0} s (back-off up to {_maxBackoff.TotalSeconds:0} s).");
                 if (op != null)
                 {
-                    op.RetryReason = FailureReason(ex, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
+                    op.RetryReason = lastReason;
                     op.Retries = attempt;
                 }
-                await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(5000, 400 * Math.Pow(2, attempt - 1))), ct).ConfigureAwait(false);
+                var delay = TimeSpan.FromMilliseconds(Math.Min(_maxBackoff.TotalMilliseconds, 400 * Math.Pow(2, Math.Min(attempt - 1, 16))));
+                if (attempt >= _maxAttempts)
+                {
+                    var left = _outageWindow - sinceFirst;
+                    if (delay > left) delay = left > TimeSpan.Zero ? left : TimeSpan.Zero;
+                }
+                await Task.Delay(delay, ct).ConfigureAwait(false);
             }
         }
     }
@@ -122,7 +157,8 @@ public sealed class S3Lister : IS3Lister, IS3ObjectReader
             MaxKeys = Math.Clamp(maxKeys, 1, 1000)
         };
 
-        var response = await WithRetryAsync(() => _client.ListObjectsV2Async(request, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var response = await WithRetryAsync(() => _client.ListObjectsV2Async(request, cancellationToken),
+            $"list of bucket '{bucket}'{(string.IsNullOrEmpty(prefix) ? string.Empty : $" prefix '{prefix}'")}", cancellationToken).ConfigureAwait(false);
         var objects = response.S3Objects ?? new List<S3Object>();
         var items = new List<S3ObjectSummary>(objects.Count);
         foreach (var obj in objects) items.Add(ToSummary(obj));
@@ -139,7 +175,8 @@ public sealed class S3Lister : IS3Lister, IS3ObjectReader
     public async Task<Stream> OpenReadAsync(string bucket, string key, CancellationToken cancellationToken)
     {
         // Disposing the response stream releases the HTTP connection; the response object holds nothing else.
-        var response = await WithRetryAsync(() => _client.GetObjectAsync(new GetObjectRequest { BucketName = bucket, Key = key }, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var response = await WithRetryAsync(() => _client.GetObjectAsync(new GetObjectRequest { BucketName = bucket, Key = key }, cancellationToken),
+            $"read of '{(key.Length <= 60 ? key : key.Substring(0, 57) + "...")}' in bucket '{bucket}'", cancellationToken).ConfigureAwait(false);
         return response.ResponseStream;
     }
 
