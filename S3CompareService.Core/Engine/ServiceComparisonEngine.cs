@@ -474,6 +474,52 @@ public class ServiceComparisonEngine
         return full.Length == 0 ? null : full;
     }
 
+    /// <summary>
+    /// Probes the path to each bucket's endpoint (once per distinct endpoint) and writes one audit line per endpoint: INFO when
+    /// it works, ERROR when a step fails. Only for real S3 clients. Bounded to about 20 s; never throws.
+    /// </summary>
+    private async Task LogNetworkPathAsync(string when, CancellationToken cancellationToken)
+    {
+        if (_clientA == null && _clientB == null) return;
+        try
+        {
+            var targets = new List<(string Side, Uri Uri)>();
+            if (_clientA != null) targets.Add(("Bucket A", NetworkProbe.EndpointUri(_job.BucketA)));
+            if (_clientB != null)
+            {
+                var uriB = NetworkProbe.EndpointUri(_job.BucketB);
+                if (targets.Count == 1 && targets[0].Uri.Authority.Equals(uriB.Authority, StringComparison.OrdinalIgnoreCase))
+                    targets[0] = ("Buckets A and B", targets[0].Uri);
+                else
+                    targets.Add(("Bucket B", uriB));
+            }
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(25));
+            var reports = await Task.WhenAll(targets.Select(t => NetworkProbe.ProbeAsync(t.Uri, cts.Token))).ConfigureAwait(false);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                bool ok = reports[i].Contains("RESULT: OK", StringComparison.Ordinal);
+                string oneLine = string.Join(" | ", reports[i].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0));
+                await LogAsync(ok ? "INFO" : "ERROR", $"Network check {when}, {targets[i].Side}: {oneLine}", reports[i]).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            await LogAsync("WARN", $"Network check {when} could not run: {ex.GetType().Name}: {ex.Message}").ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>True when the exception (or an inner one) is a network/transport failure rather than an S3 or data error.</summary>
+    private static bool IsConnectionFailure(Exception ex)
+    {
+        for (var e = ex; e != null; e = e.InnerException)
+        {
+            if (e is IOException or System.Net.Sockets.SocketException or HttpRequestException or System.Security.Authentication.AuthenticationException or TimeoutException)
+                return true;
+        }
+        return false;
+    }
+
     // Outage reports from parallel requests: at most one audit line per bucket side and kind every 15 s (the rest are counted).
     private readonly Dictionary<string, (DateTime Last, int Suppressed)> _outageLog = new();
 
@@ -622,6 +668,10 @@ public class ServiceComparisonEngine
                 if (_limiterA != null) _limiterA = new InstrumentedLimiter(_limiterA, _diag.BucketA);
                 if (_limiterB != null) _limiterB = new InstrumentedLimiter(_limiterB, _diag.BucketB);
 
+                // Record the network path (account, user sessions, DNS, proxy, TLS certificate) so runs can be compared.
+                await StepAsync("Checking the network path to the endpoints").ConfigureAwait(false);
+                await LogNetworkPathAsync("at scan start", cancellationToken).ConfigureAwait(false);
+
                 if (_resumeRanges == null)
                 {
                     var plan = await PlanPartitionsAsync(prefixA, prefixB, cancellationToken).ConfigureAwait(false);
@@ -697,6 +747,7 @@ public class ServiceComparisonEngine
         catch (Exception ex)
         {
             _diag.Issues.Record(IssueOutcome.Failed, $"scan run failed and stopped: {ex.GetType().Name}: {ex.Message}", log: false);
+            if (IsConnectionFailure(ex)) await LogNetworkPathAsync("after the connection failure", CancellationToken.None).ConfigureAwait(false);
             await FinalizeRunAsync(RunStatus.Failed, $"{ex.GetType().Name}: {ex.Message}").ConfigureAwait(false);
             await LogAsync("ERROR", $"FAILED: Scan run '{_scanRun.Id}' failed with error: {ex.Message}", ex.StackTrace).ConfigureAwait(false);
             throw;
