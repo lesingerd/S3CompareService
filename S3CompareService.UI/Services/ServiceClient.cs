@@ -104,6 +104,18 @@ public class ScanDefaultsDto
     public string MaxRecordedDifferencesPerRunHint => MaxRecordedDifferencesPerRun > 0 ? $"default: {MaxRecordedDifferencesPerRun:N0}" : "default: unlimited";
 }
 
+/// <summary>GET /api/about.</summary>
+public class ServiceAboutDto
+{
+    public string Version { get; set; } = string.Empty;
+    public string Commit { get; set; } = string.Empty;
+    public string BuildTimeUtc { get; set; } = string.Empty;
+    public DateTime? StartedAtUtc { get; set; }
+    public string? ServiceAccount { get; set; }
+    public string? ChangesDate { get; set; }
+    public string? Changes { get; set; }
+}
+
 /// <summary>The service's view of a job's next run (POST /api/schedule/preview).</summary>
 public class SchedulePreviewDto
 {
@@ -403,6 +415,17 @@ public class ServiceClient
     }
 
     // ---------- Status / presets ----------
+
+    /// <summary>
+    /// The running service's version (GET /api/about). Null when offline; a DTO with Version "older than 1.22.0" when the
+    /// service is reachable but predates the endpoint (404).
+    /// </summary>
+    public async Task<ServiceAboutDto?> GetAboutAsync()
+    {
+        try { return await GetJsonAsync<ServiceAboutDto>("/api/about").ConfigureAwait(false); }
+        catch (ServiceApiException) { return new ServiceAboutDto { Version = "older than 1.22.0 (no version reporting)", Commit = "unknown", BuildTimeUtc = "unknown" }; }
+        catch (Exception ex) when (ex is ServiceOfflineException or HttpRequestException or TaskCanceledException or JsonException) { return null; }
+    }
 
     /// <summary>Live diagnostics of an active scan, or null when it is not active (or the service is unreachable).</summary>
     public async Task<ScanDiagnosticsSnapshot?> GetDiagnosticsAsync(string runId)

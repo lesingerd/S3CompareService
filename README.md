@@ -191,6 +191,7 @@ The background service hosts a lightweight REST API on `http://localhost:5088`:
 | `/api/runs/{id}/diagnostics` | `GET` | Live diagnostics of an active scan: phase, planner, per-bucket request stats, partition table (at most 256 rows), in-flight operations |
 | `/api/settings/scan-defaults` | `GET` | The effective service-wide scan settings (what empty per-job overrides use) |
 | `/api/schedule/preview` | `POST` | Next run for a job's schedule fields as the scheduler computes it (cron in UTC); the job editor shows it live under the cron box |
+| `/api/about` | `GET` | Version, git commit and build time of the running service, its start time and account, and the changes in this version (also on the UI's About tab) |
 | `/api/logs` | `GET` | Retrieve service audit and crash recovery logs |
 | `/api/idlemon/status` | `GET` | IdleMon reporter status: enabled, last send time, queue length, spool files and size, last error, accepted and rejected counters, the settings file path and whether it exists, and whether an API key is set (never the key). Works when reporting is off. |
 

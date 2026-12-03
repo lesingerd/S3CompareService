@@ -134,6 +134,66 @@ public class MainViewModel : ViewModelBase
     }
     public bool HasSelectedJob => SelectedJob != null;
 
+    // ---------- About tab ----------
+    private static readonly S3CompareService.Core.BuildInfo UiBuild = S3CompareService.Core.BuildInfo.For(typeof(MainViewModel).Assembly);
+    public string AboutUiVersion => UiBuild.Display;
+
+    private string _aboutServiceVersion = "checking...";
+    public string AboutServiceVersion { get => _aboutServiceVersion; set => SetField(ref _aboutServiceVersion, value); }
+
+    private string _aboutMatch = string.Empty;
+    public string AboutMatch { get => _aboutMatch; set => SetField(ref _aboutMatch, value); }
+
+    private string _aboutMatchColor = "#888888";
+    public string AboutMatchColor { get => _aboutMatchColor; set => SetField(ref _aboutMatchColor, value); }
+
+    private string _aboutCurrentChanges = string.Empty;
+    public string AboutCurrentChanges { get => _aboutCurrentChanges; set => SetField(ref _aboutCurrentChanges, value); }
+
+    public string AboutHistory { get; } = string.Join("\n\n",
+        S3CompareService.Core.Changelog.Entries.Select(e => $"{e.Version}  ({e.Date})\n{e.Changes}"));
+
+    public RelayCommand RefreshAboutCommand { get; private set; } = null!;
+    private int _aboutTicks;
+
+    private async Task RefreshAboutAsync()
+    {
+        var about = await _client.GetAboutAsync();
+        string version;
+        if (about == null)
+        {
+            AboutServiceVersion = "unknown: the service is not reachable";
+            AboutMatch = "Cannot compare: service offline.";
+            AboutMatchColor = "#F48771";
+            version = UiBuild.Version;
+        }
+        else
+        {
+            AboutServiceVersion = $"{about.Version} (commit {about.Commit}, built {about.BuildTimeUtc} UTC)"
+                + (about.StartedAtUtc is DateTime s ? $"\nService started {DateTime.SpecifyKind(s, DateTimeKind.Utc):yyyy-MM-dd HH:mm:ss} UTC ({DateTime.SpecifyKind(s, DateTimeKind.Utc).ToLocalTime():yyyy-MM-dd HH:mm} local)" : string.Empty)
+                + (string.IsNullOrEmpty(about.ServiceAccount) ? string.Empty : $", running as {about.ServiceAccount}");
+            version = about.Version;
+            if (about.Version == UiBuild.Version && about.Commit == UiBuild.Commit)
+            {
+                AboutMatch = $"✔ UI and service are the same build ({UiBuild.Version}, commit {UiBuild.Commit}).";
+                AboutMatchColor = "#81C784";
+            }
+            else if (about.Version == UiBuild.Version)
+            {
+                AboutMatch = $"✔ Same version {UiBuild.Version}, built from different commits (UI {UiBuild.Commit}, service {about.Commit}).";
+                AboutMatchColor = "#FFD166";
+            }
+            else
+            {
+                AboutMatch = $"⚠ VERSION MISMATCH: UI {UiBuild.Version}, service {about.Version}. Deploy both from the same publish.";
+                AboutMatchColor = "#F48771";
+            }
+        }
+        // Changes of the running service's version: from the service when it reports them, else from the UI's own copy.
+        string? changes = about?.Changes ?? S3CompareService.Core.Changelog.For(version)?.Changes;
+        AboutCurrentChanges = changes != null ? $"Changes in {version}:\n{changes}" : $"No change notes for {version}.";
+    }
+
     // Next run as the service sees it (POST /api/schedule/preview), refreshed after edits and every 15 s.
     private string _nextRunDisplay = string.Empty;
     public string NextRunDisplay
@@ -510,7 +570,12 @@ public class MainViewModel : ViewModelBase
         _timer.Start();
 
         _scheduleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _scheduleTimer.Tick += async (_, _) => { try { await OnScheduleTickAsync(); } catch (Exception ex) { NextRunDisplay = $"Next run: error ({ex.Message})"; } };
+        _scheduleTimer.Tick += async (_, _) =>
+        {
+            try { await OnScheduleTickAsync(); } catch (Exception ex) { NextRunDisplay = $"Next run: error ({ex.Message})"; }
+            if (++_aboutTicks % 30 == 0) { try { await RefreshAboutAsync(); } catch { } } // picks up a redeployed service
+        };
+        RefreshAboutCommand = new RelayCommand(async () => { try { await RefreshAboutAsync(); } catch (Exception ex) { AboutServiceVersion = $"error: {ex.Message}"; } });
         _scheduleTimer.Start();
 
         _ = InitializeAsync();
@@ -522,6 +587,7 @@ public class MainViewModel : ViewModelBase
         await SafeAsync(LoadJobsAsync, "load jobs");
         await SafeAsync(LoadRunsAsync, "load runs");
         await SafeAsync(LoadLogsAsync, "load logs");
+        await SafeAsync(RefreshAboutAsync, "read the service version");
     }
 
     /// <summary>Runs a load operation, reporting failures in the status bar instead of crashing the UI thread.</summary>

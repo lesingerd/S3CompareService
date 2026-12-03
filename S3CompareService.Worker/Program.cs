@@ -271,7 +271,7 @@ app.MapGet("/api/status", (ScanExecutionCoordinator coordinator, NotificationDis
     return Results.Ok(new
     {
         Service = "S3CompareService",
-        Version = "1.0.0",
+        Version = S3CompareService.Core.BuildInfo.For(typeof(Program).Assembly).Version,
         Status = "Running",
         Uptime = (DateTime.UtcNow - startTime).ToString(@"d\.hh\:mm\:ss"),
         MemoryMB = Environment.WorkingSet / (1024.0 * 1024.0),
@@ -279,6 +279,23 @@ app.MapGet("/api/status", (ScanExecutionCoordinator coordinator, NotificationDis
         Notifications = notifications.GetStatus(),
         ActiveScanCount = activeScans.Count,
         ActiveScans = activeScans
+    });
+});
+
+// 1a. Version of the running service: version, git commit, build time, start time and the changes in this version.
+app.MapGet("/api/about", () =>
+{
+    var build = S3CompareService.Core.BuildInfo.For(typeof(Program).Assembly);
+    var entry = S3CompareService.Core.Changelog.For(build.Version);
+    return Results.Ok(new
+    {
+        build.Version,
+        build.Commit,
+        build.BuildTimeUtc,
+        StartedAtUtc = startTime,
+        ServiceAccount = Environment.UserDomainName + "\\" + Environment.UserName,
+        ChangesDate = entry?.Date,
+        Changes = entry?.Changes
     });
 });
 
