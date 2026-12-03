@@ -273,6 +273,7 @@ Scan threads do not use Windows background I/O mode (`THREAD_MODE_BACKGROUND_BEG
     "MaxConcurrentContentChecks": 8,
     "MaxDiscoveryRequests": 500,
     "MaxPlanningSeconds": 60,
+    "TransientRetrySeconds": 300,
     "MaxRecordedDifferencesPerRun": 100000,
     "Retention": { "KeepRunsPerJob": 500, "KeepDays": 180, "AuditLogDays": 90 },
     "Notifications": { "DeliveryTimeoutSeconds": 30 }
@@ -314,6 +315,7 @@ The plan has about `MaxParallelPartitions × PartitionOversubscription` ranges. 
 | `S3Compare:MaxConcurrentContentChecks` | `8` | 1 to 256 | Full Data mode: object content comparisons running at the same time. |
 | `S3Compare:MaxDiscoveryRequests` | `500` | 0 to 100000 | Request budget of the planner (both buckets). `0` = no planning, one range. |
 | `S3Compare:MaxPlanningSeconds` | `60` | 0 to 86400 | Time box of the planner. When used up, the ranges are built from the candidates found so far. `0` = no limit. |
+| `S3Compare:TransientRetrySeconds` | `300` | 0 to 3600 | How long a scan keeps retrying one S3 request through a network or provider outage (connection resets, TLS handshake failures, timeouts, 5xx, throttling). After 3 quick attempts it retries with a back-off of up to 30 s until this many seconds have passed since the first failure, and only then fails the scan. The audit log shows a WARN when the wait starts (at most one per bucket every 15 s), an INFO when the request recovers, and an ERROR if it gives up. `0` = only the 3 quick attempts. |
 | `S3Compare:PartitionOversubscription` | `4` | 1 to 64 | Ranges planned per worker. |
 | `S3Compare:MaxDiscoveryDepth` | `3` | 0 to 10 | Folder levels the planner lists. |
 | `S3Compare:EnableRangeSplitting` | `true` | true/false | Work stealing: idle workers split running ranges (see above). |

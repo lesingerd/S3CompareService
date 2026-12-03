@@ -31,7 +31,7 @@ public static class HardeningSettings
     /// <summary>
     /// Reads the scan limits and the parallel-scan throughput defaults (<c>S3Compare:MaxParallelPartitions</c>,
     /// <c>PrefetchPages</c>, <c>MaxObjectsPerSecond</c>, <c>MaxConcurrentContentChecks</c>, <c>MaxDiscoveryRequests</c>,
-    /// <c>PartitionOversubscription</c>, <c>MaxDiscoveryDepth</c>, <c>MaxPlanningSeconds</c>, <c>EnableRangeSplitting</c>). A missing value keeps its default. A value above its
+    /// <c>PartitionOversubscription</c>, <c>MaxDiscoveryDepth</c>, <c>MaxPlanningSeconds</c>, <c>EnableRangeSplitting</c>, <c>TransientRetrySeconds</c>). A missing value keeps its default. A value above its
     /// limit is clamped to the limit; an unreadable or too small value keeps the default. Both are reported through
     /// <paramref name="warn"/>.
     /// </summary>
@@ -53,6 +53,7 @@ public static class HardeningSettings
         options.PartitionOversubscription = ReadInt(configuration, "PartitionOversubscription", options.PartitionOversubscription, 1, ScanOptions.PartitionOversubscriptionLimit, warn);
         options.MaxDiscoveryDepth = ReadInt(configuration, "MaxDiscoveryDepth", options.MaxDiscoveryDepth, 0, ScanOptions.MaxDiscoveryDepthLimit, warn);
         options.MaxPlanningSeconds = ReadInt(configuration, "MaxPlanningSeconds", options.MaxPlanningSeconds, 0, ScanOptions.MaxPlanningSecondsLimit, warn);
+        options.TransientRetrySeconds = ReadInt(configuration, "TransientRetrySeconds", options.TransientRetrySeconds, 0, ScanOptions.TransientRetrySecondsLimit, warn);
         string? splitting = configuration["S3Compare:EnableRangeSplitting"];
         if (!string.IsNullOrWhiteSpace(splitting))
         {
@@ -76,7 +77,7 @@ public static class HardeningSettings
             + $"MaxListRequestsPerSecond = {Limit(o.MaxListRequestsPerSecond)}; MaxObjectsPerSecond = {Limit(o.MaxObjectsPerSecond)}; "
             + $"MaxConcurrentContentChecks = {o.MaxConcurrentContentChecks}; MaxDiscoveryRequests = {o.MaxDiscoveryRequests}; "
             + $"MaxPlanningSeconds = {(o.MaxPlanningSeconds > 0 ? o.MaxPlanningSeconds.ToString() : "no limit")}; PartitionOversubscription = {o.PartitionOversubscription}; "
-            + $"MaxDiscoveryDepth = {o.MaxDiscoveryDepth}; EnableRangeSplitting = {(o.EnableRangeSplitting ? "true" : "false")}.";
+            + $"MaxDiscoveryDepth = {o.MaxDiscoveryDepth}; EnableRangeSplitting = {(o.EnableRangeSplitting ? "true" : "false")}; TransientRetrySeconds = {o.TransientRetrySeconds} (how long one S3 request is retried through a network outage before the scan fails).";
     }
 
     private static double ReadDouble(IConfiguration configuration, string name, double fallback, double max, Action<string>? warn)

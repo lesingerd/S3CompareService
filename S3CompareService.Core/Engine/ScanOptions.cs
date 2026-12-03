@@ -24,6 +24,8 @@ public sealed class ScanOptions
     public const int DefaultPartitionOversubscription = 4;
     public const int DefaultMaxDiscoveryDepth = 3;
     public const int DefaultMaxPlanningSeconds = 60;
+    public const int DefaultTransientRetrySeconds = 300;
+    public const int TransientRetrySecondsLimit = 3600;
 
     // Accepted ranges (API validation; configuration values outside them fall back to the default).
     public const int MaxParallelPartitionsLimit = 256;
@@ -86,6 +88,13 @@ public sealed class ScanOptions
     /// from the candidates found so far (the scan stays complete; only the balance of the ranges may be worse). 0 = no limit.
     /// </summary>
     public int MaxPlanningSeconds { get; set; } = DefaultMaxPlanningSeconds;
+
+    /// <summary>
+    /// How long a scan keeps retrying one S3 request through a network or provider outage (connection resets, TLS handshake
+    /// failures, timeouts, 5xx, throttling) before the scan fails. After 3 quick attempts it keeps trying with a back-off of up
+    /// to 30 s until this many seconds have passed since the first failure. 0 = only the 3 quick attempts.
+    /// </summary>
+    public int TransientRetrySeconds { get; set; } = DefaultTransientRetrySeconds;
 
     /// <summary>
     /// Work stealing: when a worker has no queued range left, it splits the rest of a running range and takes the second half,
