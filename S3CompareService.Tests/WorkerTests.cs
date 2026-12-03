@@ -216,6 +216,21 @@ public class WorkerApiTests
         Assert.AreEqual(2500, await diffRepo.GetDifferenceCountAsync(keep.Id), "other runs are untouched");
     }
 
+    [TestMethod]
+    public async Task About_ReportsTheServiceVersion_AndItsChanges()
+    {
+        var resp = await _client.GetAsync("/api/about");
+        Assert.AreEqual(HttpStatusCode.OK, resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        var expected = S3CompareService.Core.BuildInfo.For(typeof(Program).Assembly);
+        Assert.AreEqual(expected.Version, doc.RootElement.GetProperty("version").GetString());
+        Assert.AreEqual(expected.Commit, doc.RootElement.GetProperty("commit").GetString());
+        Assert.IsFalse(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("changes").GetString()));
+
+        using var status = JsonDocument.Parse(await _client.GetStringAsync("/api/status"));
+        Assert.AreEqual(expected.Version, status.RootElement.GetProperty("version").GetString());
+    }
+
     private async Task<JsonElement> PreviewAsync(ComparisonJob job)
     {
         var resp = await _client.PostAsJsonAsync("/api/schedule/preview", job);

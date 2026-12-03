@@ -1519,6 +1519,54 @@
                     </DataGrid>
                 </Grid>
             </TabItem>
+
+            <TabItem Header="About">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.ColumnSpan="2" Text="S3COMPARESERVICE VERSION" FontWeight="Bold" Foreground="#DCDCAA" Margin="0,0,0,8" />
+                            <Button Grid.Column="2" Content="Refresh" Command="{Binding RefreshAboutCommand}" Style="{StaticResource SecondaryButton}" Padding="10,3" VerticalAlignment="Top" />
+
+                            <TextBlock Grid.Row="1" Text="Service:" FontWeight="SemiBold" Foreground="#9CDCFE" Margin="0,2,8,2" />
+                            <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AboutServiceVersion, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="#E0E0E0" FontFamily="Consolas" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="2" Text="This UI:" FontWeight="SemiBold" Foreground="#9CDCFE" Margin="0,2,8,2" />
+                            <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding AboutUiVersion, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="#E0E0E0" FontFamily="Consolas" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="3" Grid.ColumnSpan="3" Text="{Binding AboutMatch}" Foreground="{Binding AboutMatchColor}" FontWeight="Bold" Margin="0,8,0,0" TextWrapping="Wrap" />
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,10">
+                        <TextBox Text="{Binding AboutCurrentChanges, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="#E0E0E0" FontFamily="Consolas" TextWrapping="Wrap" />
+                    </Border>
+
+                    <Border Grid.Row="2" Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="12">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="VERSION HISTORY (from the UI's build)" FontWeight="Bold" Foreground="#888888" Margin="0,0,0,6" />
+                            <TextBox Text="{Binding AboutHistory, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="#BBBBBB" FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
         </TabControl>
 
         <!-- STATUS BAR -->
