@@ -3,6 +3,11 @@
 Version scheme: `1.<pull request number>.<patch>`. Each section is shown on the UI's About tab and returned by
 `GET /api/about`. Add a section (and bump `<Version>` in `Directory.Build.props`) with every pull request.
 
+## 1.23.0 - 2026-12-03
+- Fix: when a planning or range-split request timed out, it was not cancelled. It kept retrying in the background for
+  the whole outage window (5 min), holding a connection and logging "gave up after 9 attempts" ERROR lines long after the
+  scan had moved on. These optional requests are now cancelled when they time out; the scan results were never affected.
+
 ## 1.22.0 - 2026-12-03
 - New About tab (next to Scan Diagnostics): the UI's and the running service's version, git commit and build time, a
   match/mismatch check, the changes in the running version and the full history.

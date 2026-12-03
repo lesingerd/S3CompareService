@@ -265,6 +265,9 @@ public sealed class PartitionPlanner
         }
         finally
         {
+            // Stop an abandoned call. Disposing cts alone would drop its pending timeout, so a request given up on here would
+            // keep retrying in the background (for the whole outage window) with nobody waiting for it.
+            cts.Cancel();
             if (gateHeld) _gate.Release();
         }
     }
