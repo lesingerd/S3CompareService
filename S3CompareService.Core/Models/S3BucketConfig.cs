@@ -57,6 +57,19 @@ public class S3BucketConfig : INotifyPropertyChanged
         set { if (_prefix != value) { _prefix = value; OnPropertyChanged(); } }
     }
 
+    private string _excludePatterns = string.Empty;
+
+    /// <summary>
+    /// Object keys to leave out of the scan on this side, one pattern per line (or separated by ';'), matched against the full
+    /// key ignoring case: a plain pattern excludes keys that contain it; one with * or ? must match the whole key. Excluded
+    /// objects are in no count, difference or export. Empty = nothing excluded. See <c>KeyExclusionFilter</c>.
+    /// </summary>
+    public string ExcludePatterns
+    {
+        get => _excludePatterns;
+        set { value ??= string.Empty; if (_excludePatterns != value) { _excludePatterns = value; OnPropertyChanged(); } }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)

@@ -182,6 +182,9 @@ static string? ValidateJob(ComparisonJob job)
     // Throughput overrides: null = service default; anything set must be in range (400 otherwise).
     var performanceError = ScanOptions.Validate(job.Performance);
     if (performanceError != null) return performanceError;
+    // Exclusion patterns: a pattern that matches every key would silently empty that side.
+    if (KeyExclusionFilter.Validate(job.BucketA?.ExcludePatterns) is { } exclusionA) return "Bucket A: " + exclusionA;
+    if (KeyExclusionFilter.Validate(job.BucketB?.ExcludePatterns) is { } exclusionB) return "Bucket B: " + exclusionB;
     return null;
 }
 
@@ -264,6 +267,8 @@ app.MapGet("/api/status", (ScanExecutionCoordinator coordinator, NotificationDis
         x.Scan.LatestStats.CurrentKeyB,
         x.Scan.LatestStats.BucketAObjectsRead,
         x.Scan.LatestStats.BucketBObjectsRead,
+        x.Scan.LatestStats.BucketAExcludedObjects,
+        x.Scan.LatestStats.BucketBExcludedObjects,
         x.Scan.LatestStats.PartitionsTotal,
         x.Scan.LatestStats.PartitionsCompleted,
         x.Scan.LatestStats.PartitionsActive

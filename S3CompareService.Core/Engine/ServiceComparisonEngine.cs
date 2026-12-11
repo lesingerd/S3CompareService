@@ -70,6 +70,12 @@ public class ServiceComparisonEngine
     private readonly BucketAggregate _aggregateA = new();
     private readonly BucketAggregate _aggregateB = new();
 
+    // Exclusion patterns per side (S3BucketConfig.ExcludePatterns); null = nothing excluded. Skipped objects are counted here.
+    private readonly KeyExclusionFilter? _excludeA;
+    private readonly KeyExclusionFilter? _excludeB;
+    private readonly ExclusionCounter _excludedA = new();
+    private readonly ExclusionCounter _excludedB = new();
+
     // ---- single writer: at most one flush or checkpoint at a time ----
     private readonly SemaphoreSlim _writerGate = new(1, 1);
     private long _lastBufferFlushTime;
@@ -311,8 +317,10 @@ public class ServiceComparisonEngine
         _scanRunRepo = scanRunRepo ?? throw new ArgumentNullException(nameof(scanRunRepo));
         _diffRepo = diffRepo ?? throw new ArgumentNullException(nameof(diffRepo));
         _auditLogRepo = auditLogRepo;
-        _providedStreamA = streamA;
-        _providedStreamB = streamB;
+        _excludeA = KeyExclusionFilter.Parse(job.BucketA.ExcludePatterns);
+        _excludeB = KeyExclusionFilter.Parse(job.BucketB.ExcludePatterns);
+        _providedStreamA = streamA != null && _excludeA != null ? new ExcludingObjectStream(streamA, _excludeA, _excludedA) : streamA;
+        _providedStreamB = streamB != null && _excludeB != null ? new ExcludingObjectStream(streamB, _excludeB, _excludedB) : streamB;
         _providedListerA = listerA;
         _providedListerB = listerB;
         _options = options?.Clone() ?? new ScanOptions();
@@ -397,6 +405,8 @@ public class ServiceComparisonEngine
         _stats.BucketBObjectsRead = cp.BucketBObjectsRead;
         _stats.BucketABytesRead = cp.BucketABytesRead;
         _stats.BucketBBytesRead = cp.BucketBBytesRead;
+        _excludedA.Seed(cp.BucketAExcludedObjects, cp.BucketAExcludedBytes);
+        _excludedB.Seed(cp.BucketBExcludedObjects, cp.BucketBExcludedBytes);
         _stats.ElapsedTime = TimeSpan.FromSeconds(cp.ElapsedSeconds);
         _recordedRows = _maxRecordedDifferences > 0 ? Math.Min(cp.TotalDifferences, _maxRecordedDifferences) : cp.TotalDifferences;
     }
@@ -510,6 +520,10 @@ public class ServiceComparisonEngine
     }
 
     /// <summary>True when the exception (or an inner one) is a network/transport failure rather than an S3 or data error.</summary>
+    /// <summary>"bucket A 0 objects; bucket B 14,049 objects (1.2 MB)".</summary>
+    private string DescribeExclusionTotals()
+        => $"bucket A {_excludedA.Objects:N0} object(s) ({S3ObjectSummary.FormatSize(_excludedA.Bytes)}); bucket B {_excludedB.Objects:N0} object(s) ({S3ObjectSummary.FormatSize(_excludedB.Bytes)})";
+
     private static bool IsConnectionFailure(Exception ex)
     {
         for (var e = ex; e != null; e = e.InnerException)
@@ -633,6 +647,8 @@ public class ServiceComparisonEngine
                 await LogAsync("WARN", $"Checkpoint for run '{_scanRun.Id}' was discarded ({CheckpointDiscardReason}); starting a fresh scan.").ConfigureAwait(false);
             }
             await LogAsync("INFO", $"Starting scan run '{_scanRun.Id}' for job '{_job.Name}' (Grace Period: {_job.ReplicationGracePeriodMinutes}m, stored-differences limit: {(_maxRecordedDifferences > 0 ? _maxRecordedDifferences.ToString("N0") : "unlimited")}{(_job.Performance?.MaxRecordedDifferencesPerRun != null ? " (job override)" : string.Empty)}){(IsResuming ? $", resuming after key '{FrontierKey()}'" : string.Empty)}").ConfigureAwait(false);
+            if (_excludeA != null || _excludeB != null)
+                await LogAsync("INFO", $"Exclusion patterns: bucket A: {_excludeA?.Describe() ?? "none"}; bucket B: {_excludeB?.Describe() ?? "none"}. Matching objects are left out of every count, comparison and export.").ConfigureAwait(false);
 
             if (_options.MaxObjectsPerSecond > 0)
             {
@@ -726,6 +742,8 @@ public class ServiceComparisonEngine
             await DbAsync("DeleteCheckpointAsync", () => _scanRunRepo.DeleteCheckpointAsync(_scanRun.Id, cancellationToken), cancellationToken).ConfigureAwait(false);
 
             await LogAsync("INFO", $"Scan run '{_scanRun.Id}' completed successfully: {_scanRun.ObjectsCompared:N0} objects evaluated, {_scanRun.MatchedCount:N0} matched, {_scanRun.TotalDifferences:N0} raw diffs ({_scanRun.FilteredDifferencesCount:N0} confirmed disparities, {_scanRun.InFlightDifferencesCount:N0} in-flight replication).").ConfigureAwait(false);
+            if (_excludeA != null || _excludeB != null)
+                await LogAsync("INFO", $"Excluded by the job's exclusion patterns (not counted, compared or exported): {DescribeExclusionTotals()}.").ConfigureAwait(false);
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested)
         {
@@ -1057,6 +1075,8 @@ public class ServiceComparisonEngine
             bool hasAfter = after != null;
             enumA = new PrefetchingObjectStream(_listerA!, _job.BucketA.BucketName, prefixA, BuildStartAfterKey(hasAfter, after, prefixA), range.Upper, _options.PrefetchPages, _limiterA, _options.ListPageSize, ct);
             enumB = new PrefetchingObjectStream(_listerB!, _job.BucketB.BucketName, prefixB, BuildStartAfterKey(hasAfter, after, prefixB), range.Upper, _options.PrefetchPages, _limiterB, _options.ListPageSize, ct);
+            if (_excludeA != null) enumA = new ExcludingObjectStream(enumA, _excludeA, _excludedA);
+            if (_excludeB != null) enumB = new ExcludingObjectStream(enumB, _excludeB, _excludedB);
         }
         else
         {
@@ -1582,6 +1602,10 @@ public class ServiceComparisonEngine
                 BucketBObjectsRead = snap.BucketBObjectsRead,
                 BucketABytesRead = snap.BucketABytesRead,
                 BucketBBytesRead = snap.BucketBBytesRead,
+                BucketAExcludedObjects = snap.BucketAExcludedObjects,
+                BucketBExcludedObjects = snap.BucketBExcludedObjects,
+                BucketAExcludedBytes = snap.BucketAExcludedBytes,
+                BucketBExcludedBytes = snap.BucketBExcludedBytes,
                 ElapsedSeconds = ElapsedSeconds(),
                 DetectSequenceGaps = _job.DetectSequenceGaps,
                 MaxSequenceGapThreshold = _job.MaxSequenceGapThreshold
@@ -1991,6 +2015,10 @@ public class ServiceComparisonEngine
             BucketBObjectsRead = _stats.BucketBObjectsRead,
             BucketABytesRead = _stats.BucketABytesRead,
             BucketBBytesRead = _stats.BucketBBytesRead,
+            BucketAExcludedObjects = _excludedA.Objects,
+            BucketBExcludedObjects = _excludedB.Objects,
+            BucketAExcludedBytes = _excludedA.Bytes,
+            BucketBExcludedBytes = _excludedB.Bytes,
             ElapsedTime = _stats.ElapsedTime,
             ItemsPerSecond = _stats.ItemsPerSecond,
             CurrentKeyA = _stats.CurrentKeyA,

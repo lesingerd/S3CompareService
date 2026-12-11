@@ -3,6 +3,13 @@
 Version scheme: `1.<pull request number>.<patch>`. Each section is shown on the UI's About tab and returned by
 `GET /api/about`. Add a section (and bump `<Version>` in `Directory.Build.props`) with every pull request.
 
+## 1.24.0 - 2026-12-11
+- Per-side exclusions: each bucket in a job has a new "Exclude objects matching" box (one pattern per line, ignoring
+  case). A plain pattern such as `manifest` excludes keys that contain it; one with `*` or `?` such as `*/manifest.json`
+  must match the whole key. Excluded objects are left out of every count, difference, metadata snapshot and export. The
+  audit log lists the patterns at scan start and the excluded totals at the end, and the live scan bar shows
+  "Excluded A/B". A pattern that would exclude everything (such as `*`) is rejected when the job is saved.
+
 ## 1.23.0 - 2026-12-03
 - Fix: when a planning or range-split request timed out, it was not cancelled. It kept retrying in the background for
   the whole outage window (5 min), holding a connection and logging "gave up after 9 attempts" ERROR lines long after the

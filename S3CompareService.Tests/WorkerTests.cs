@@ -305,6 +305,22 @@ public class WorkerApiTests
     }
 
     [TestMethod]
+    public async Task Jobs_ExclusionPatterns_AreValidated_AndPersisted()
+    {
+        var bad = NewJob("x1");
+        bad.BucketB.ExcludePatterns = "manifest\n*";
+        var resp = await _client.PutAsJsonAsync("/api/jobs/x1", bad);
+        Assert.AreEqual(HttpStatusCode.BadRequest, resp.StatusCode);
+        StringAssert.Contains(await resp.Content.ReadAsStringAsync(), "Bucket B");
+
+        bad.BucketB.ExcludePatterns = "manifest\n*.tmp";
+        Assert.IsTrue((await _client.PutAsJsonAsync("/api/jobs/x1", bad)).IsSuccessStatusCode);
+        var saved = await _client.GetFromJsonAsync<ComparisonJob>("/api/jobs/x1");
+        Assert.AreEqual("manifest\n*.tmp", saved!.BucketB.ExcludePatterns);
+        Assert.AreEqual(string.Empty, saved.BucketA.ExcludePatterns);
+    }
+
+    [TestMethod]
     public async Task Jobs_PerformanceOverrides_AreValidated_AndPersisted()
     {
         var bad = NewJob("p1");
