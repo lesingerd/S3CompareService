@@ -40,6 +40,9 @@ public class ActiveScanDto
     public string CurrentKeyB { get; set; } = "-";
     public long BucketAObjectsRead { get; set; }
     public long BucketBObjectsRead { get; set; }
+    public long BucketAExcludedObjects { get; set; }
+    public long BucketBExcludedObjects { get; set; }
+    public bool HasExclusions => BucketAExcludedObjects > 0 || BucketBExcludedObjects > 0;
     public int PartitionsTotal { get; set; }
     public int PartitionsCompleted { get; set; }
     public int PartitionsActive { get; set; }

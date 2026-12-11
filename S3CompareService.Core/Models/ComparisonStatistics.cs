@@ -21,6 +21,12 @@ public class ComparisonStatistics
     public long BucketABytesRead { get; set; }
     public long BucketBBytesRead { get; set; }
 
+    /// <summary>Objects (and their bytes) left out of the scan by the job's exclusion patterns, per side (see S3BucketConfig.ExcludePatterns).</summary>
+    public long BucketAExcludedObjects { get; set; }
+    public long BucketBExcludedObjects { get; set; }
+    public long BucketAExcludedBytes { get; set; }
+    public long BucketBExcludedBytes { get; set; }
+
     public TimeSpan ElapsedTime { get; set; }
     public double ItemsPerSecond { get; set; }
     public string CurrentKeyA { get; set; } = "-";
@@ -144,6 +150,10 @@ public class ScanCheckpoint
     public long BucketBObjectsRead { get; set; }
     public long BucketABytesRead { get; set; }
     public long BucketBBytesRead { get; set; }
+    public long BucketAExcludedObjects { get; set; }
+    public long BucketBExcludedObjects { get; set; }
+    public long BucketAExcludedBytes { get; set; }
+    public long BucketBExcludedBytes { get; set; }
     public double ElapsedSeconds { get; set; }
 
     public bool DetectSequenceGaps { get; set; } = true;

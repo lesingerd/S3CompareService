@@ -456,6 +456,18 @@
                             </MultiBinding>
                         </TextBlock.Text>
                     </TextBlock>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0" Visibility="{Binding CurrentActiveScan.HasExclusions, Converter={StaticResource BoolToVisConverter}}"
+                                ToolTip="Objects left out by the job's exclusion patterns on Bucket A / Bucket B (not counted, compared or exported)">
+                        <TextBlock Text="Excluded A/B: " Foreground="#A5D6A7" />
+                        <TextBlock FontWeight="SemiBold" Foreground="#B0BEC5">
+                            <TextBlock.Text>
+                                <MultiBinding StringFormat="{}{0:N0} / {1:N0}">
+                                    <Binding Path="CurrentActiveScan.BucketAExcludedObjects" />
+                                    <Binding Path="CurrentActiveScan.BucketBExcludedObjects" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+                    </StackPanel>
                     <TextBlock Text="Partitions: " Foreground="#A5D6A7" ToolTip="Key ranges completed / total, and how many are being compared right now" />
                     <TextBlock Text="{Binding CurrentActiveScan.PartitionsDisplay}" FontWeight="SemiBold" Foreground="#FFFFFF" Margin="0,0,16,0" />
                     <TextBlock Text="Matched: " Foreground="#A5D6A7" />
@@ -902,6 +914,11 @@
                                             <TextBlock Text="Prefix (Optional):" Margin="0,0,0,2" />
                                             <TextBox Text="{Binding SelectedJob.BucketA.Prefix, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
 
+                                            <TextBlock Text="Exclude objects matching (optional, one per line):" Margin="0,0,0,2" />
+                                            <TextBox Text="{Binding SelectedJob.BucketA.ExcludePatterns, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"
+                                                     AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="44" MaxHeight="88" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                                                     ToolTip="Objects on this side whose key matches a pattern are left out of the scan: no counts, differences or exports. One pattern per line (or separated by ;), ignoring case. A plain pattern excludes keys that contain it, e.g. manifest. With * (any characters) or ? (one character) it must match the whole key, e.g. */manifest.json or *.tmp. The audit log lists the patterns at scan start and how many objects were excluded at the end." />
+
                                             <TextBlock Text="Access Key ID:" Margin="0,0,0,2" />
                                             <TextBox Text="{Binding SelectedJob.BucketA.AccessKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
 
@@ -932,6 +949,11 @@
 
                                             <TextBlock Text="Prefix (Optional):" Margin="0,0,0,2" />
                                             <TextBox Text="{Binding SelectedJob.BucketB.Prefix, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+
+                                            <TextBlock Text="Exclude objects matching (optional, one per line):" Margin="0,0,0,2" />
+                                            <TextBox Text="{Binding SelectedJob.BucketB.ExcludePatterns, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"
+                                                     AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="44" MaxHeight="88" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                                                     ToolTip="Objects on this side whose key matches a pattern are left out of the scan: no counts, differences or exports. One pattern per line (or separated by ;), ignoring case. A plain pattern excludes keys that contain it, e.g. manifest. With * (any characters) or ? (one character) it must match the whole key, e.g. */manifest.json or *.tmp. The audit log lists the patterns at scan start and how many objects were excluded at the end." />
 
                                             <TextBlock Text="Access Key ID:" Margin="0,0,0,2" />
                                             <TextBox Text="{Binding SelectedJob.BucketB.AccessKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
