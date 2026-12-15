@@ -60,6 +60,10 @@ public class ScanRun
     public long BucketABytesRead { get; set; }
     public long BucketBBytesRead { get; set; }
 
+    /// <summary>Objects left out by the job's exclusion patterns on each side (not counted, compared or exported).</summary>
+    public long BucketAExcludedObjects { get; set; }
+    public long BucketBExcludedObjects { get; set; }
+
     public double DurationSeconds { get; set; }
     public string? ErrorMessage { get; set; }
 

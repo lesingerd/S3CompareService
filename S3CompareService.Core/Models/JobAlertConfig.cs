@@ -31,6 +31,18 @@ public class JobAlertConfig
     /// </summary>
     public bool NotifyOnSuccess { get; set; } = false;
 
+    /// <summary>
+    /// Attach the run's confirmed disparities (object keys, types, sizes, ETags; the same columns as the CSV export) to the
+    /// alert email as a CSV file. Only when the run has confirmed disparities. Off by default.
+    /// </summary>
+    public bool AttachDifferencesCsv { get; set; } = false;
+
+    public const int DefaultAttachmentMaxRows = 10_000;
+    public const int AttachmentMaxRowsLimit = 200_000;
+
+    /// <summary>Most rows in the attached CSV (1-200,000, default 10,000, about 2-3 MB); the file says when rows were left out.</summary>
+    public int AttachmentMaxRows { get; set; } = DefaultAttachmentMaxRows;
+
     // Daily Status Report / All-Clear Confirmation
     /// <summary>
     /// If enabled, sends a daily status report ("all-clear") with metrics confirmation that the service is running.

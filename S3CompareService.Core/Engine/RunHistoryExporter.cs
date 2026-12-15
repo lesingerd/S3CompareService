@@ -13,7 +13,7 @@ public static class RunHistoryExporter
     public const string Header =
         "Run Id,Job Id,Job Name,Status,Mode,Start (UTC),End (UTC),Duration,Duration Seconds,Objects Evaluated,Matched," +
         "Raw Differences,Confirmed Disparities,In-Flight Lag,Missing In B,Missing In A,Size Mismatches,ETag Mismatches," +
-        "Content Mismatches,Sequence Gaps,Content Check Errors,Bucket A Objects,Bucket B Objects,Bucket A Bytes,Bucket B Bytes," +
+        "Content Mismatches,Sequence Gaps,Content Check Errors,Bucket A Objects,Bucket B Objects,Bucket A Bytes,Bucket B Bytes,Bucket A Excluded,Bucket B Excluded," +
         "Objects Per Second,Grace Period Minutes,Grace Cutoff (UTC),Resumed,Resume Count,Differences Truncated,Error,Notes";
 
     public static string ToCsv(IEnumerable<ScanRun> runs)
@@ -35,7 +35,7 @@ public static class RunHistoryExporter
             N(r.ObjectsCompared), N(r.MatchedCount), N(r.TotalDifferences), N(r.FilteredDifferencesCount), N(r.InFlightDifferencesCount),
             N(r.MissingInBucketBCount), N(r.MissingInBucketACount), N(r.SizeMismatchCount), N(r.ETagMismatchCount),
             N(r.ContentMismatchCount), N(r.SequenceGapCount), N(r.ContentCheckErrorCount),
-            N(r.BucketAObjectsRead), N(r.BucketBObjectsRead), N(r.BucketABytesRead), N(r.BucketBBytesRead),
+            N(r.BucketAObjectsRead), N(r.BucketBObjectsRead), N(r.BucketABytesRead), N(r.BucketBBytesRead), N(r.BucketAExcludedObjects), N(r.BucketBExcludedObjects),
             r.ItemsPerSecond.ToString("0", CultureInfo.InvariantCulture), r.ReplicationGracePeriodMinutes.ToString(CultureInfo.InvariantCulture),
             T(r.GracePeriodCutoffUtc), r.IsResumedFromCheckpoint ? "Yes" : "No", r.ResumeCount.ToString(CultureInfo.InvariantCulture),
             r.DifferencesTruncated ? "Yes" : "No", E(r.ErrorMessage), E(r.ScanWindowNotes));

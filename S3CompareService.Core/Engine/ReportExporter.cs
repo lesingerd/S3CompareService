@@ -83,6 +83,38 @@ public static class ReportExporter
     private static string FormatCsvLine(RecordedDifference diff)
         => $"{diff.Id},{EscapeCsv(diff.Key)},{diff.Type},{diff.ScanWindowTag},{diff.IsWithinGracePeriod},{EscapeCsv(diff.Details)},{diff.BucketASize?.ToString() ?? ""},{diff.BucketBSize?.ToString() ?? ""},{EscapeCsv(diff.BucketAETag)},{EscapeCsv(diff.BucketBETag)},{diff.BucketALastModified:O},{diff.BucketBLastModified:O},{EscapeCsv(diff.BucketAStorageClass)},{EscapeCsv(diff.BucketBStorageClass)},{EscapeCsv(diff.MetadataSummary)},{diff.DetectedAtUtc:O}";
 
+    /// <summary>
+    /// CSV export (same layout as the full export) that stops after <paramref name="maxRows"/> rows (0 = no limit). Returns
+    /// the rows written and whether more were left out. Used for the alert email attachment. The stream is left open.
+    /// </summary>
+    public static async Task<(long Rows, bool Truncated)> ExportToCsvStreamLimitedAsync(
+        Stream outputStream,
+        ScanRun run,
+        IAsyncEnumerable<RecordedDifference> differences,
+        int maxRows,
+        string? note = null,
+        CancellationToken cancellationToken = default)
+    {
+        await using var writer = new StreamWriter(outputStream, new UTF8Encoding(false), 16 * 1024, leaveOpen: true);
+        await WriteCsvHeaderAsync(writer, run, note).ConfigureAwait(false);
+        long rows = 0;
+        bool truncated = false;
+        await foreach (var diff in differences.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            if (maxRows > 0 && rows >= maxRows)
+            {
+                truncated = true;
+                break;
+            }
+            await writer.WriteLineAsync(FormatCsvLine(diff)).ConfigureAwait(false);
+            rows++;
+        }
+        if (truncated)
+            await writer.WriteLineAsync($"# TRUNCATED: only the first {maxRows:N0} rows are in this file; export the run from the UI for all of them.").ConfigureAwait(false);
+        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+        return (rows, truncated);
+    }
+
     public static async Task ExportToCsvAsync(
         TextWriter writer,
         ScanRun run,

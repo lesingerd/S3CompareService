@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
+using S3CompareService.Core.Engine;
 using S3CompareService.Core.Models;
 using S3CompareService.Core.Storage;
 
@@ -29,10 +30,47 @@ public class AlertNotificationService : IAlertNotificationService
 
     private readonly TimeSpan _deliveryTimeout;
 
-    public AlertNotificationService(IAuditLogRepository? auditRepo = null, NotificationOptions? options = null)
+    private readonly IDifferenceRepository? _diffRepo;
+
+    public AlertNotificationService(IAuditLogRepository? auditRepo = null, NotificationOptions? options = null, IDifferenceRepository? diffRepo = null)
     {
         _auditRepo = auditRepo;
         _deliveryTimeout = (options ?? new NotificationOptions()).Timeout;
+        _diffRepo = diffRepo;
+    }
+
+    /// <summary>
+    /// The confirmed disparities of a run as a CSV attachment (when <see cref="JobAlertConfig.AttachDifferencesCsv"/> is on
+    /// and the run has some), plus one line for the email body. Never throws: a failure is reported in the line instead, and
+    /// the email is sent without the file.
+    /// </summary>
+    public async Task<(Attachment? File, string? Note)> BuildDifferencesAttachmentAsync(ComparisonJob job, ScanRun run, CancellationToken cancellationToken)
+    {
+        var cfg = job.AlertConfig;
+        if (!cfg.AttachDifferencesCsv || run.FilteredDifferencesCount <= 0) return (null, null);
+        if (_diffRepo == null) return (null, "The differences CSV could not be attached (no difference store available).");
+        var buffer = new MemoryStream();
+        try
+        {
+            int max = Math.Clamp(cfg.AttachmentMaxRows, 1, JobAlertConfig.AttachmentMaxRowsLimit);
+            var (rows, truncated) = await ReportExporter.ExportToCsvStreamLimitedAsync(buffer, run,
+                _diffRepo.StreamAllForRunAsync(run.Id, withinGracePeriodFilter: false, cancellationToken), max,
+                "confirmed disparities only (alert email attachment)", cancellationToken).ConfigureAwait(false);
+            buffer.Position = 0;
+            string shortId = run.Id.Length >= 8 ? run.Id[..8] : run.Id;
+            string safeName = new string(run.JobName.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+            var file = new Attachment(buffer, $"s3compare_disparities_{safeName}_{shortId}.csv", "text/csv");
+            string note = $"Attached: {rows:N0} confirmed disparit{(rows == 1 ? "y" : "ies")} as CSV"
+                + (truncated ? $" (the first {max:N0} of {run.FilteredDifferencesCount:N0}; export the run from the UI for all of them)." : ".")
+                + (run.DifferencesTruncated ? " The run hit its stored-differences limit, so not every difference was stored." : string.Empty);
+            return (file, note);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            buffer.Dispose();
+            await AuditAsync("WARN", $"Could not build the differences CSV for the alert email of run '{run.Id}': {ex.Message}", ex.StackTrace, run.Id, job.Id, CancellationToken.None).ConfigureAwait(false);
+            return (null, $"The differences CSV could not be attached ({ex.GetType().Name}: {ex.Message}). Export the run from the UI instead.");
+        }
     }
 
     public Task<(bool ShouldAlert, List<string> Reasons)> EvaluateAlertConditionAsync(ComparisonJob job, ScanRun run)
@@ -223,14 +261,16 @@ public class AlertNotificationService : IAlertNotificationService
 
         string from = string.IsNullOrWhiteSpace(cfg.FromEmail) ? "s3compareservice@localhost" : cfg.FromEmail.Trim();
         string subject = $"{cfg.EmailSubjectPrefix} {(isFailure ? "DISPARITY ALERT" : "AUDIT DIGEST")} - Job '{job.Name}' - {run.Status}";
+        var (attachment, attachmentNote) = await BuildDifferencesAttachmentAsync(job, run, cancellationToken).ConfigureAwait(false);
 
         using var message = new MailMessage
         {
             From = new MailAddress(from, "S3 Compare Service"),
             Subject = subject,
             IsBodyHtml = true,
-            Body = BuildHtmlEmailBody(job, run, reasons, isFailure)
+            Body = BuildHtmlEmailBody(job, run, reasons, isFailure, attachmentNote)
         };
+        if (attachment != null) message.Attachments.Add(attachment); // disposed with the message
 
         var recipients = cfg.ToEmails.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (var r in recipients)
@@ -241,7 +281,7 @@ public class AlertNotificationService : IAlertNotificationService
         await client.SendMailAsync(message, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string BuildHtmlEmailBody(ComparisonJob job, ScanRun run, List<string> reasons, bool isFailure)
+    private static string BuildHtmlEmailBody(ComparisonJob job, ScanRun run, List<string> reasons, bool isFailure, string? attachmentNote = null)
     {
         string headerBg = isFailure ? "#C62828" : "#2E7D32";
         string headerTitle = isFailure ? "⚠️ S3 DISPARITY ALERT: THRESHOLD BREACHED" : "✅ S3 BUCKET AUDIT SUMMARY";
@@ -286,6 +326,9 @@ public class AlertNotificationService : IAlertNotificationService
             }
             sb.AppendLine("</ul></div>");
         }
+
+        if (!string.IsNullOrEmpty(attachmentNote))
+            sb.AppendLine($"<p style='font-size:13px;color:#555555;'>&#128206; {WebUtility.HtmlEncode(attachmentNote)}</p>");
 
         sb.AppendLine($@"
         <table class='table'>

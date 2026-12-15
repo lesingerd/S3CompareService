@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using S3CompareService.Core.Models;
 
 namespace S3CompareService.Core.Engine;
@@ -15,13 +14,13 @@ namespace S3CompareService.Core.Engine;
 public sealed class KeyExclusionFilter
 {
     private readonly string[] _contains;
-    private readonly Regex[] _globs;
+    private readonly string[] _globs;
 
     private KeyExclusionFilter(IReadOnlyList<string> patterns)
     {
         Patterns = patterns;
         _contains = patterns.Where(p => !IsGlob(p)).ToArray();
-        _globs = patterns.Where(IsGlob).Select(ToRegex).ToArray();
+        _globs = patterns.Where(IsGlob).ToArray();
     }
 
     /// <summary>The patterns, trimmed, without empty entries or duplicates.</summary>
@@ -63,7 +62,7 @@ public sealed class KeyExclusionFilter
         foreach (var c in _contains)
             if (key.Contains(c, StringComparison.OrdinalIgnoreCase)) return true;
         foreach (var g in _globs)
-            if (g.IsMatch(key)) return true;
+            if (WildcardMatch(g, key)) return true;
         return false;
     }
 
@@ -72,11 +71,26 @@ public sealed class KeyExclusionFilter
 
     private static bool IsGlob(string p) => p.IndexOfAny(new[] { '*', '?' }) >= 0;
 
-    private static Regex ToRegex(string glob)
+    /// <summary>
+    /// Whole-string wildcard match ignoring case: * = any characters (including none), ? = one character. Greedy with one
+    /// backtrack point, so at most O(pattern x key) steps and no timeout: a regular expression with a time limit could fail
+    /// the scan when a busy machine paused the matching thread past that limit (1.24.0).
+    /// </summary>
+    public static bool WildcardMatch(string pattern, string text)
     {
-        string pattern = "^" + Regex.Escape(glob).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
-        return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
+        int p = 0, t = 0, star = -1, mark = 0;
+        while (t < text.Length)
+        {
+            if (p < pattern.Length && (pattern[p] == '?' || SameChar(pattern[p], text[t]))) { p++; t++; }
+            else if (p < pattern.Length && pattern[p] == '*') { star = p++; mark = t; }
+            else if (star >= 0) { p = star + 1; t = ++mark; }
+            else return false;
+        }
+        while (p < pattern.Length && pattern[p] == '*') p++;
+        return p == pattern.Length;
     }
+
+    private static bool SameChar(char a, char b) => a == b || char.ToUpperInvariant(a) == char.ToUpperInvariant(b);
 }
 
 /// <summary>Running totals of the objects one bucket side's filter skipped (shared by all partitions of a scan).</summary>

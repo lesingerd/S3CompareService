@@ -12,7 +12,7 @@ public class DatabaseMigrator
     }
 
     /// <summary>Latest schema version. Bump and add a step in <see cref="ApplyStepAsync"/> for every schema change.</summary>
-    public const int LatestVersion = 5;
+    public const int LatestVersion = 6;
 
     private const string DedupSql = @"
             CREATE TABLE IF NOT EXISTS Sequences (
@@ -118,6 +118,11 @@ public class DatabaseMigrator
                 // reads the wide rows.
                 await AddColumnIfMissingAsync(conn, trans, "ScanRuns", "DiffSeq", "INTEGER", ct).ConfigureAwait(false);
                 await conn.ExecuteAsync(new CommandDefinition(DedupSql, transaction: trans, cancellationToken: ct)).ConfigureAwait(false);
+                break;
+            case 6:
+                // Objects left out of a run by the job's per-side exclusion patterns (S3BucketConfig.ExcludePatterns).
+                await AddColumnIfMissingAsync(conn, trans, "ScanRuns", "BucketAExcludedObjects", "INTEGER NOT NULL DEFAULT 0", ct).ConfigureAwait(false);
+                await AddColumnIfMissingAsync(conn, trans, "ScanRuns", "BucketBExcludedObjects", "INTEGER NOT NULL DEFAULT 0", ct).ConfigureAwait(false);
                 break;
             default:
                 throw new InvalidOperationException($"No migration defined for schema version {version}.");

@@ -3,6 +3,16 @@
 Version scheme: `1.<pull request number>.<patch>`. Each section is shown on the UI's About tab and returned by
 `GET /api/about`. Add a section (and bump `<Version>` in `Directory.Build.props`) with every pull request.
 
+## 1.26.0 - 2026-12-15
+- Fix: a scan could fail with RegexMatchTimeoutException in the exclusion filter. Wildcard patterns were matched with a
+  regular expression limited to 1 s, which a busy machine could exceed. They now use a simple linear matcher with no
+  time limit.
+- Run history: new "Excluded A" and "Excluded B" columns (objects left out by the exclusion patterns), stored with each
+  run (database schema 6) and included in Export History.
+- Alert email: new option "Attach confirmed disparities as CSV" (with "Max rows", default 10,000). When a run has
+  confirmed disparities, the alert email carries them as a CSV file with the same columns as the CSV export; the email
+  and the file say when rows were left out.
+
 ## 1.25.0 - 2026-12-15
 - Audit Runs & History: a "Job" drop-down filters the run list to one job or all jobs (a deleted job that still has runs
   is listed as "(deleted)").

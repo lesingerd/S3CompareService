@@ -1116,6 +1116,15 @@
                                                             <TextBox Text="{Binding SelectedJob.AlertConfig.ToEmails, UpdateSourceTrigger=PropertyChanged}" />
                                                         </StackPanel>
                                                     </Grid>
+
+                                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                        <CheckBox IsChecked="{Binding SelectedJob.AlertConfig.AttachDifferencesCsv}" Content="Attach confirmed disparities as CSV" VerticalAlignment="Center" FontSize="11"
+                                                                  ToolTip="When a run has confirmed disparities, its alert email carries them as a CSV file: object key, type, sizes, ETags, dates (the same columns as the CSV export). In-flight replication items are left out. The email says how many rows were attached." />
+                                                        <TextBlock Text="Max rows:" VerticalAlignment="Center" FontSize="11" Margin="12,0,4,0" />
+                                                        <TextBox Text="{Binding SelectedJob.AlertConfig.AttachmentMaxRows, UpdateSourceTrigger=PropertyChanged}" Width="70" VerticalAlignment="Center"
+                                                                 IsEnabled="{Binding SelectedJob.AlertConfig.AttachDifferencesCsv}"
+                                                                 ToolTip="Most rows in the attached CSV (1-200,000; default 10,000, about 2-3 MB). Many mail servers refuse messages over 10-25 MB. The file and the email say when rows were left out." />
+                                                    </StackPanel>
                                                 </StackPanel>
                                             </Border>
 
@@ -1222,6 +1231,8 @@
                             <DataGridTextColumn Header="Raw Diffs" Binding="{Binding TotalDifferences, StringFormat={}{0:N0}}" Width="90" />
                             <DataGridTextColumn Header="Confirmed Disparities" Binding="{Binding FilteredDifferencesCount, StringFormat={}{0:N0}}" Width="150" />
                             <DataGridTextColumn Header="In-Flight Lag" Binding="{Binding InFlightDifferencesCount, StringFormat={}{0:N0}}" Width="110" />
+                            <DataGridTextColumn Header="Excluded A" Binding="{Binding BucketAExcludedObjects, StringFormat={}{0:N0}}" Width="90" />
+                            <DataGridTextColumn Header="Excluded B" Binding="{Binding BucketBExcludedObjects, StringFormat={}{0:N0}}" Width="90" />
                             <DataGridTextColumn Header="Grace Period" Binding="{Binding ReplicationGracePeriodMinutes, StringFormat={}{0}m}" Width="100" />
                             <DataGridTextColumn Header="Clipped Window" Binding="{Binding ScanWindowNotes}" Width="*" MinWidth="380">
                                 <!-- Never cut off: the text wraps and the row grows to show all of it. -->

@@ -119,6 +119,9 @@ public class KeyExclusionScanTests
         Assert.AreEqual(3, done.MatchedCount);
         Assert.AreEqual(0, done.TotalDifferences, "the manifest files are not reported as missing in A");
         Assert.AreEqual(3, done.BucketBObjectsRead);
+        Assert.AreEqual(2, done.BucketBExcludedObjects, "the run records the excluded count");
+        Assert.AreEqual(2, (await _runRepo.GetByIdAsync(run.Id))!.BucketBExcludedObjects, "and it is stored");
+        Assert.AreEqual(2, (await _runRepo.GetRecentRunsAsync(10, job.Id)).Single().BucketBExcludedObjects, "and listed in the history");
 
         Assert.IsNotNull(last);
         Assert.AreEqual(0, last!.BucketAExcludedObjects);
@@ -163,5 +166,22 @@ public class KeyExclusionScanTests
         Assert.AreEqual(7, s.TotalBytesRead);
         Assert.AreEqual(1, counter.Objects);
         Assert.AreEqual(5, counter.Bytes);
+    }
+}
+
+[TestClass]
+public class WildcardAndRunCountTests
+{
+    [TestMethod]
+    public void WildcardMatch_IsLinear_OnAPathologicalKey()
+    {
+        // A pattern with many stars that cannot match a long key: a backtracking regex needs exponential time here.
+        string key = new string('a', 20_000);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.IsFalse(KeyExclusionFilter.WildcardMatch("*a*a*a*a*a*a*a*a*b", key));
+        Assert.IsTrue(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
+        Assert.IsTrue(KeyExclusionFilter.WildcardMatch("*A?A", "xxaba"));
+        Assert.IsTrue(KeyExclusionFilter.WildcardMatch("*", ""));
+        Assert.IsFalse(KeyExclusionFilter.WildcardMatch("?", ""));
     }
 }
