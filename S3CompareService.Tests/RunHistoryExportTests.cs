@@ -35,6 +35,6 @@ public class RunHistoryExportTests
         StringAssert.EndsWith(lines[1], "\"Replication lag grace window active, \"\"30 min\"\"\"");
         StringAssert.Contains(lines[2], ",Failed,");
         StringAssert.Contains(lines[2], "\"'=connection reset\"", "a value starting with = is defused for spreadsheets");
-        Assert.AreEqual(33, columns);
+        Assert.AreEqual(35, columns);
     }
 }

@@ -1986,6 +1986,8 @@ public class ServiceComparisonEngine
         run.BucketBObjectsRead = s.BucketBObjectsRead;
         run.BucketABytesRead = s.BucketABytesRead;
         run.BucketBBytesRead = s.BucketBBytesRead;
+        run.BucketAExcludedObjects = s.BucketAExcludedObjects;
+        run.BucketBExcludedObjects = s.BucketBExcludedObjects;
         run.DurationSeconds = s.ElapsedTime.TotalSeconds;
     }
 

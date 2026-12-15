@@ -185,6 +185,8 @@ static string? ValidateJob(ComparisonJob job)
     // Exclusion patterns: a pattern that matches every key would silently empty that side.
     if (KeyExclusionFilter.Validate(job.BucketA?.ExcludePatterns) is { } exclusionA) return "Bucket A: " + exclusionA;
     if (KeyExclusionFilter.Validate(job.BucketB?.ExcludePatterns) is { } exclusionB) return "Bucket B: " + exclusionB;
+    if (job.AlertConfig is { AttachDifferencesCsv: true } alerts && (alerts.AttachmentMaxRows < 1 || alerts.AttachmentMaxRows > JobAlertConfig.AttachmentMaxRowsLimit))
+        return $"Attachment max rows must be between 1 and {JobAlertConfig.AttachmentMaxRowsLimit:N0} (was {alerts.AttachmentMaxRows:N0}).";
     return null;
 }
 

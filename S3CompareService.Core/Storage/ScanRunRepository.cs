@@ -109,6 +109,8 @@ public class ScanRunRepository : IScanRunRepository
         run.BucketBObjectsRead,
         run.BucketABytesRead,
         run.BucketBBytesRead,
+        run.BucketAExcludedObjects,
+        run.BucketBExcludedObjects,
         run.DurationSeconds,
         run.ErrorMessage
     };
@@ -131,6 +133,7 @@ public class ScanRunRepository : IScanRunRepository
                 InFlightDifferencesCount, MissingInBucketBCount, MissingInBucketACount,
                 SizeMismatchCount, ETagMismatchCount, ContentMismatchCount, SequenceGapCount, ContentCheckErrorCount,
                 BucketAObjectsRead, BucketBObjectsRead, BucketABytesRead, BucketBBytesRead,
+                BucketAExcludedObjects, BucketBExcludedObjects,
                 DurationSeconds, ErrorMessage
             ) VALUES (
                 @Id, @JobId, @JobName, @StartTimeUtc, @EndTimeUtc, @Status, @Mode,
@@ -141,6 +144,7 @@ public class ScanRunRepository : IScanRunRepository
                 @InFlightDifferencesCount, @MissingInBucketBCount, @MissingInBucketACount,
                 @SizeMismatchCount, @ETagMismatchCount, @ContentMismatchCount, @SequenceGapCount, @ContentCheckErrorCount,
                 @BucketAObjectsRead, @BucketBObjectsRead, @BucketABytesRead, @BucketBBytesRead,
+                @BucketAExcludedObjects, @BucketBExcludedObjects,
                 @DurationSeconds, @ErrorMessage
             );
             UPDATE ScanRuns SET DiffSeq = @DiffSeq WHERE Id = @Id;
@@ -186,6 +190,8 @@ public class ScanRunRepository : IScanRunRepository
                 BucketBObjectsRead = @BucketBObjectsRead,
                 BucketABytesRead = @BucketABytesRead,
                 BucketBBytesRead = @BucketBBytesRead,
+                BucketAExcludedObjects = @BucketAExcludedObjects,
+                BucketBExcludedObjects = @BucketBExcludedObjects,
                 DurationSeconds = @DurationSeconds,
                 ErrorMessage = @ErrorMessage";
 
@@ -223,7 +229,7 @@ public class ScanRunRepository : IScanRunRepository
         ResumeCount, SupersededByRunId, DifferencesTruncated, ObjectsCompared, MatchedCount, TotalDifferences,
         FilteredDifferencesCount, InFlightDifferencesCount, MissingInBucketBCount, MissingInBucketACount,
         SizeMismatchCount, ETagMismatchCount, ContentMismatchCount, SequenceGapCount, ContentCheckErrorCount, BucketAObjectsRead,
-        BucketBObjectsRead, BucketABytesRead, BucketBBytesRead, DurationSeconds, ErrorMessage, DiffSeq";
+        BucketBObjectsRead, BucketABytesRead, BucketBBytesRead, BucketAExcludedObjects, BucketBExcludedObjects, DurationSeconds, ErrorMessage, DiffSeq";
 
     private const string AllRunColumns = SummaryRunColumns + ", ScanWindowNotes, LastEvaluatedKey, ResumedFromKey";
 
@@ -370,7 +376,7 @@ public class ScanRunRepository : IScanRunRepository
                 ObjectsCompared = 0, MatchedCount = 0, TotalDifferences = 0, FilteredDifferencesCount = 0,
                 InFlightDifferencesCount = 0, MissingInBucketBCount = 0, MissingInBucketACount = 0,
                 SizeMismatchCount = 0, ETagMismatchCount = 0, ContentMismatchCount = 0, SequenceGapCount = 0, ContentCheckErrorCount = 0,
-                BucketAObjectsRead = 0, BucketBObjectsRead = 0, BucketABytesRead = 0, BucketBBytesRead = 0,
+                BucketAObjectsRead = 0, BucketBObjectsRead = 0, BucketABytesRead = 0, BucketBBytesRead = 0, BucketAExcludedObjects = 0, BucketBExcludedObjects = 0,
                 DurationSeconds = 0
             WHERE Id = @Id", p, transaction: trans, cancellationToken: cancellationToken)).ConfigureAwait(false);
 
@@ -540,6 +546,8 @@ public class ScanRunRepository : IScanRunRepository
             BucketBObjectsRead = Num("BucketBObjectsRead"),
             BucketABytesRead = Num("BucketABytesRead"),
             BucketBBytesRead = Num("BucketBBytesRead"),
+            BucketAExcludedObjects = Num("BucketAExcludedObjects"),
+            BucketBExcludedObjects = Num("BucketBExcludedObjects"),
             DurationSeconds = d.TryGetValue("DurationSeconds", out var dur) && dur is not null and not DBNull ? Convert.ToDouble(dur, System.Globalization.CultureInfo.InvariantCulture) : 0,
             ErrorMessage = Str("ErrorMessage")
         };
