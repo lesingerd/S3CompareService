@@ -1198,7 +1198,12 @@
                     </Grid.RowDefinitions>
 
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="Job:" VerticalAlignment="Center" Foreground="#CCCCCC" Margin="0,0,6,0" />
+                        <ComboBox ItemsSource="{Binding RunJobFilters}" SelectedItem="{Binding SelectedRunJobFilter}" MinWidth="200" MaxWidth="320" Margin="0,0,10,0"
+                                  VerticalAlignment="Center" ToolTip="Show the run history of all jobs or of one job. Export History uses the same filter." />
                         <Button Content="Refresh Runs" Command="{Binding RefreshRunsCommand}" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0" />
+                        <Button Content="Export History" Command="{Binding ExportRunHistoryCommand}" Style="{StaticResource SecondaryButton}" Margin="0,0,10,0"
+                                ToolTip="Saves the run history for the selected job filter as CSV: one row per run (times, status, counts, errors), without the scan's difference rows. Up to the newest 1,000 runs." />
                         <Button Content="Delete Selected Runs" Command="{Binding DeleteRunsCommand}" CommandParameter="{Binding SelectedItems, ElementName=RunsGrid}"
                                 Style="{StaticResource SecondaryButton}" Foreground="#FF8A80" Margin="0,0,10,0"
                                 ToolTip="Permanently deletes the selected finished runs (Completed, Failed, Cancelled, Interrupted) and their stored differences. Ctrl+click or Shift+click to select several." />

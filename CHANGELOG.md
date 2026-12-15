@@ -3,6 +3,12 @@
 Version scheme: `1.<pull request number>.<patch>`. Each section is shown on the UI's About tab and returned by
 `GET /api/about`. Add a section (and bump `<Version>` in `Directory.Build.props`) with every pull request.
 
+## 1.25.0 - 2026-12-15
+- Audit Runs & History: a "Job" drop-down filters the run list to one job or all jobs (a deleted job that still has runs
+  is listed as "(deleted)").
+- "Export History" saves the run history for the selected filter as CSV: one row per run with its times, status, counts,
+  errors and notes, without the scan's difference rows (up to the newest 1,000 runs).
+
 ## 1.24.0 - 2026-12-11
 - Per-side exclusions: each bucket in a job has a new "Exclude objects matching" box (one pattern per line, ignoring
   case). A plain pattern such as `manifest` excludes keys that contain it; one with `*` or `?` such as `*/manifest.json`
