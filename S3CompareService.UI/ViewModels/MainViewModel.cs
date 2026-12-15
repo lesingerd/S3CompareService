@@ -294,6 +294,95 @@ public class MainViewModel : ViewModelBase
     // Runs History
     public ObservableCollection<ScanRun> Runs { get; } = new();
 
+    /// <summary>One entry of the run history's job filter; JobId null = all jobs.</summary>
+    public sealed record RunJobFilter(string? JobId, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    public static readonly RunJobFilter AllJobsFilter = new(null, "All jobs");
+
+    /// <summary>"All jobs", then every saved job and every job that still has runs (a deleted job shows "(deleted)").</summary>
+    public ObservableCollection<RunJobFilter> RunJobFilters { get; } = new() { AllJobsFilter };
+
+    private RunJobFilter _selectedRunJobFilter = AllJobsFilter;
+    private bool _rebuildingRunJobFilters;
+    public RunJobFilter? SelectedRunJobFilter
+    {
+        get => _selectedRunJobFilter;
+        set
+        {
+            // While the list is rebuilt the ComboBox briefly clears its selection: keep the filter.
+            if (_rebuildingRunJobFilters || value == null) return;
+            if (SetField(ref _selectedRunJobFilter, value))
+                _ = SafeAsync(LoadRunsAsync, "filter runs");
+        }
+    }
+
+    // Job names seen in runs (kept so a deleted job with runs stays in the filter).
+    private readonly Dictionary<string, string> _jobNamesFromRuns = new();
+
+    private void RebuildRunJobFilters()
+    {
+        var names = new Dictionary<string, string>();
+        foreach (var kv in _jobNamesFromRuns) names[kv.Key] = kv.Value + " (deleted)";
+        foreach (var j in Jobs.Where(j => !_unsavedJobIds.Contains(j.Id))) names[j.Id] = j.Name;
+        var desired = new List<RunJobFilter> { AllJobsFilter };
+        desired.AddRange(names.OrderBy(kv => kv.Value, StringComparer.CurrentCultureIgnoreCase).Select(kv => new RunJobFilter(kv.Key, kv.Value)));
+        if (desired.SequenceEqual(RunJobFilters)) return;
+
+        string? keepId = _selectedRunJobFilter.JobId;
+        _rebuildingRunJobFilters = true;
+        try
+        {
+            RunJobFilters.Clear();
+            foreach (var f in desired) RunJobFilters.Add(f);
+            _selectedRunJobFilter = RunJobFilters.FirstOrDefault(f => f.JobId == keepId)
+                ?? (keepId == null ? AllJobsFilter : new RunJobFilter(keepId, "(job no longer listed)"));
+            if (!RunJobFilters.Contains(_selectedRunJobFilter)) RunJobFilters.Add(_selectedRunJobFilter);
+        }
+        finally
+        {
+            _rebuildingRunJobFilters = false;
+        }
+        OnPropertyChanged(nameof(SelectedRunJobFilter));
+    }
+
+    /// <summary>
+    /// Exports the run history for the selected job filter (all jobs or one) as CSV: one row per run with its timing,
+    /// status and counts, without any difference rows. Up to the newest 1,000 runs, which is more than the grid shows.
+    /// </summary>
+    private async Task ExportRunHistoryAsync()
+    {
+        var filter = _selectedRunJobFilter;
+        string scope = filter.JobId == null ? "all_jobs" : SanitizeFileName(filter.Name);
+        var dlg = new SaveFileDialog
+        {
+            FileName = $"s3compare_run_history_{scope}_{DateTime.Now:yyyyMMdd_HHmm}.csv",
+            Filter = "CSV Files (*.csv)|*.csv",
+            Title = $"Export run history ({filter.Name})"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            StatusMessage = $"Exporting run history ({filter.Name})...";
+            var runs = await _client.GetRunsAsync(filter.JobId, RunHistoryExportLimit);
+            await File.WriteAllTextAsync(dlg.FileName, RunHistoryExporter.ToCsv(runs), new System.Text.UTF8Encoding(true));
+            StatusMessage = $"Exported {runs.Count:N0} run(s) to {dlg.FileName}";
+            string limitNote = runs.Count >= RunHistoryExportLimit ? $"\n\nOnly the newest {RunHistoryExportLimit:N0} runs are exported." : string.Empty;
+            MessageBox.Show($"Exported the run history to {dlg.FileName}\n\nJobs: {filter.Name}\nRuns: {runs.Count:N0} (newest first, no scan result rows){limitNote}",
+                "Export History", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Export of the run history failed.";
+            MessageBox.Show($"Export failed:\n{ex.Message}", "Export History", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private const int RunHistoryExportLimit = 1000;
+
     private ScanRun? _selectedRun;
     public ScanRun? SelectedRun
     {
@@ -492,6 +581,7 @@ public class MainViewModel : ViewModelBase
 
     public RelayCommand RefreshRunsCommand { get; }
     public RelayCommand DeleteRunsCommand { get; }
+    public RelayCommand ExportRunHistoryCommand { get; }
     public RelayCommand RefreshDifferencesCommand { get; }
     public RelayCommand NextDiffPageCommand { get; }
     public RelayCommand PrevDiffPageCommand { get; }
@@ -533,6 +623,7 @@ public class MainViewModel : ViewModelBase
 
         RefreshRunsCommand = new RelayCommand(async () => await SafeAsync(LoadRunsAsync, "load runs"));
         DeleteRunsCommand = new RelayCommand(async p => await DeleteRunsAsync(p));
+        ExportRunHistoryCommand = new RelayCommand(async () => await ExportRunHistoryAsync());
         RefreshDifferencesCommand = new RelayCommand(async () => await SafeAsync(LoadDifferencesAsync, "load differences"));
         NextDiffPageCommand = new RelayCommand(async () =>
         {
@@ -741,6 +832,7 @@ public class MainViewModel : ViewModelBase
             SelectedJob = Jobs[0];
         }
         RaiseJobCommandsChanged();
+        RebuildRunJobFilters();
     }
 
     private void CreateNewJob()
@@ -945,7 +1037,15 @@ public class MainViewModel : ViewModelBase
     public async Task LoadRunsAsync()
     {
         string? prevSelectedRunId = SelectedRun?.Id;
-        var runs = await _client.GetRunsAsync();
+        string? filterJobId = _selectedRunJobFilter.JobId;
+        var runs = await _client.GetRunsAsync(filterJobId);
+        if (filterJobId != _selectedRunJobFilter.JobId) return; // the filter changed meanwhile: that load shows its runs
+
+        // Remember job names of runs whose job was deleted, so they stay in the filter list.
+        foreach (var r in runs)
+            if (!string.IsNullOrEmpty(r.JobId) && Jobs.All(j => j.Id != r.JobId)) _jobNamesFromRuns[r.JobId] = r.JobName;
+        foreach (var id in _jobNamesFromRuns.Keys.Where(id => Jobs.Any(j => j.Id == id)).ToList()) _jobNamesFromRuns.Remove(id);
+        RebuildRunJobFilters();
 
         // Update in place (keyed by Id) so the grid keeps its scroll position and selection.
         _suppressRunReload = true;

@@ -150,6 +150,22 @@ public class WorkerApiTests
     }
 
     [TestMethod]
+    public async Task Runs_CanBeFilteredByJob()
+    {
+        var repo = new ScanRunRepository(new SqliteConnectionFactory(DatabaseConfig.GetConnectionString()));
+        string a = "fa" + Guid.NewGuid().ToString("N")[..6], b = "fb" + Guid.NewGuid().ToString("N")[..6];
+        await repo.CreateAsync(new ScanRun { Id = Guid.NewGuid().ToString("N"), JobId = a, JobName = "A" });
+        await repo.CreateAsync(new ScanRun { Id = Guid.NewGuid().ToString("N"), JobId = a, JobName = "A" });
+        await repo.CreateAsync(new ScanRun { Id = Guid.NewGuid().ToString("N"), JobId = b, JobName = "B" });
+
+        var onlyA = await _client.GetFromJsonAsync<List<ScanRun>>($"/api/runs?jobId={a}&count=1000");
+        Assert.AreEqual(2, onlyA!.Count);
+        Assert.IsTrue(onlyA.All(r => r.JobId == a));
+        var all = await _client.GetFromJsonAsync<List<ScanRun>>("/api/runs?count=1000");
+        Assert.IsTrue(all!.Any(r => r.JobId == a) && all.Any(r => r.JobId == b));
+    }
+
+    [TestMethod]
     public async Task Differences_TakeIsCapped()
     {
         var run = new ScanRun { Id = Guid.NewGuid().ToString("N"), JobId = "j", JobName = "j" };
