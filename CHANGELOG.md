@@ -3,6 +3,11 @@
 Version scheme: `1.<pull request number>.<patch>`. Each section is shown on the UI's About tab and returned by
 `GET /api/about`. Add a section (and bump `<Version>` in `Directory.Build.props`) with every pull request.
 
+## 1.27.0 - 2026-12-22
+- Disparity Explorer: rows can be multi-selected (Ctrl+click, Shift+click, Ctrl+A for the page). New "Copy Selected"
+  button (and Ctrl+C in the grid) copies the selected rows with a header line as tab-separated text, in grid order, so
+  they paste into Excel. Export View (CSV) is unchanged and still exports the whole current view regardless of selection.
+
 ## 1.26.0 - 2026-12-15
 - Fix: a scan could fail with RegexMatchTimeoutException in the exclusion filter. Wildcard patterns were matched with a
   regular expression limited to 1 s, which a busy machine could exceed. They now use a simple linear matcher with no

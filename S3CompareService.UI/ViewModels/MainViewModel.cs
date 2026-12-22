@@ -466,6 +466,25 @@ public class MainViewModel : ViewModelBase
     }
     private bool _isUpdatingDifferences;
 
+    /// <summary>
+    /// Copies the explorer rows selected in the grid (the command parameter is the grid's SelectedItems) to the clipboard as
+    /// tab-separated text with a header line, in the grid's order. Export View is unaffected by the selection.
+    /// </summary>
+    private void CopySelectedDifferences(object? parameter)
+    {
+        if (parameter is not System.Collections.IList selected || selected.Count == 0) return;
+        var rows = selected.OfType<RecordedDifference>().OrderBy(d => Differences.IndexOf(d)).ToList();
+        try
+        {
+            Clipboard.SetText(DifferenceClipboardFormatter.Format(rows));
+            StatusMessage = $"Copied {rows.Count:N0} row(s) with headers to the clipboard.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Copy to clipboard failed: {ex.Message}";
+        }
+    }
+
     // Differences store keys relative to each bucket's prefix; the detail card shows the full object key per bucket
     // (the job's current prefix + key) so it can be copied straight into an S3 browser.
     private ComparisonJob? SelectedRunJob => SelectedRun == null ? null : Jobs.FirstOrDefault(j => j.Id == SelectedRun.JobId);
@@ -589,6 +608,7 @@ public class MainViewModel : ViewModelBase
     public RelayCommand ExportCsvCommand { get; }
     public RelayCommand ExportJsonCommand { get; }
     public RelayCommand ExportViewCsvCommand { get; }
+    public RelayCommand CopySelectedDifferencesCommand { get; }
     public RelayCommand RefreshLogsCommand { get; }
 
     public MainViewModel()
@@ -645,6 +665,7 @@ public class MainViewModel : ViewModelBase
         ExportCsvCommand = new RelayCommand(async () => await ExportReportAsync(false));
         ExportJsonCommand = new RelayCommand(async () => await ExportReportAsync(true));
         ExportViewCsvCommand = new RelayCommand(async () => await ExportCurrentViewAsync());
+        CopySelectedDifferencesCommand = new RelayCommand(CopySelectedDifferences, p => p is System.Collections.IList { Count: > 0 });
         RefreshLogsCommand = new RelayCommand(async () => await SafeAsync(LoadLogsAsync, "load logs"));
 
         // Initialize presets

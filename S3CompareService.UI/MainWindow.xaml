@@ -1342,8 +1342,11 @@
                                 <Button Content="◀ Prev" Command="{Binding PrevDiffPageCommand}" Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,6,0" />
                                 <TextBlock Text="{Binding PaginationDisplay}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#AAAAAA" />
                                 <Button Content="Next ▶" Command="{Binding NextDiffPageCommand}" Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,12,0" />
+                                <Button Content="Copy Selected" Command="{Binding CopySelectedDifferencesCommand}" CommandParameter="{Binding SelectedItems, ElementName=DifferencesGrid}"
+                                        Style="{StaticResource SecondaryButton}" Padding="8,4" Margin="0,0,6,0"
+                                        ToolTip="Copies the selected rows, with a header line, as tab-separated text (pastes into Excel). Ctrl+click or Shift+click to select several rows; Ctrl+A selects the page; Ctrl+C in the grid does the same." />
                                 <Button Content="Export View (CSV)" Command="{Binding ExportViewCsvCommand}" Style="{StaticResource SecondaryButton}" Padding="8,4"
-                                        ToolTip="Exports every page of the current view (filter mode, type and key search) as CSV, with the same columns as the full CSV report." />
+                                        ToolTip="Exports every page of the current view (filter mode, type and key search) as CSV, with the same columns as the full CSV report. The row selection does not change what is exported." />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -1355,7 +1358,10 @@
                     </Border>
 
                     <!-- Differences Table -->
-                    <DataGrid Grid.Row="2" ItemsSource="{Binding Differences}" SelectedItem="{Binding SelectedDifference}">
+                    <DataGrid x:Name="DifferencesGrid" Grid.Row="2" ItemsSource="{Binding Differences}" SelectedItem="{Binding SelectedDifference}" SelectionMode="Extended">
+                        <DataGrid.InputBindings>
+                            <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopySelectedDifferencesCommand}" CommandParameter="{Binding SelectedItems, ElementName=DifferencesGrid}" />
+                        </DataGrid.InputBindings>
                         <DataGrid.Columns>
                             <!-- Scan Window Tag -->
                             <DataGridTemplateColumn Header="Replication Tag" Width="170">
